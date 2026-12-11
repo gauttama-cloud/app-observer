@@ -1,0 +1,43 @@
+package ru.gauttama.appobserver.core.storage
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import ru.gauttama.appobserver.core.model.EventSource
+import ru.gauttama.appobserver.core.model.ObserverEvent
+
+@Entity(
+    tableName = "events",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["timestampMs"]),
+    ],
+)
+data class EventEntity(
+    @PrimaryKey val id: String,
+    val sessionId: String,
+    val timestampMs: Long,
+    val source: String,
+    val type: String,
+    val payloadJson: String,
+) {
+    fun toDomain(): ObserverEvent = ObserverEvent(
+        id = id,
+        sessionId = sessionId,
+        timestampMs = timestampMs,
+        source = EventSource.valueOf(source),
+        type = type,
+        payloadJson = payloadJson,
+    )
+
+    companion object {
+        fun fromDomain(event: ObserverEvent): EventEntity = EventEntity(
+            id = event.id,
+            sessionId = event.sessionId,
+            timestampMs = event.timestampMs,
+            source = event.source.name,
+            type = event.type,
+            payloadJson = event.payloadJson,
+        )
+    }
+}

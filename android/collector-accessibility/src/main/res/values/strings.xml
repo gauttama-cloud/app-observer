@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">app-observer собирает события целевого приложения (экраны, окна, тексты, клики) для журнала тестовой сессии. Пароли маскируются.</string>
+</resources>
