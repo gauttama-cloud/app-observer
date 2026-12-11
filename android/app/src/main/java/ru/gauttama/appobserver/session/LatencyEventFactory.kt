@@ -20,6 +20,9 @@ object LatencyEventFactory {
             put("screenClass", observation.screenClass)
             put("hung", observation.hung)
             put("actionAtMs", observation.actionAtMs)
+            if (observation.relatedActionEventId != null) {
+                put("relatedTapEventId", observation.relatedActionEventId)
+            }
         }.toString()
         return ObserverEvent(
             id = id,

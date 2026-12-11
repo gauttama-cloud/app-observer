@@ -28,6 +28,8 @@ data class LatencyObservation(
     val hung: Boolean,
     val actionAtMs: Long,
     val resolvedAtMs: Long,
+    /** id события действия (обычно `tap`), если было передано. */
+    val relatedActionEventId: String? = null,
 )
 
 /**
@@ -38,6 +40,7 @@ data class LatencyInput(
     val packageName: String?,
     val className: String?,
     val timestampMs: Long,
+    val relatedActionEventId: String? = null,
 )
 
 class LatencyTracker(
@@ -48,6 +51,7 @@ class LatencyTracker(
         val packageName: String,
         val screenClass: String?,
         val atMs: Long,
+        val relatedActionEventId: String? = null,
     )
 
     private var pending: PendingAction? = null
@@ -80,6 +84,7 @@ class LatencyTracker(
                     packageName = pkg,
                     screenClass = input.className,
                     atMs = now,
+                    relatedActionEventId = input.relatedActionEventId,
                 )
             }
             return completed
@@ -93,6 +98,7 @@ class LatencyTracker(
                 packageName = pkg,
                 screenClass = input.className,
                 atMs = now,
+                relatedActionEventId = input.relatedActionEventId,
             )
             return hung
         }
@@ -115,6 +121,7 @@ class LatencyTracker(
             hung = false,
             actionAtMs = action.atMs,
             resolvedAtMs = nowMs,
+            relatedActionEventId = action.relatedActionEventId,
         )
     }
 
@@ -131,12 +138,16 @@ class LatencyTracker(
             hung = true,
             actionAtMs = action.atMs,
             resolvedAtMs = nowMs,
+            relatedActionEventId = action.relatedActionEventId,
         )
     }
 
     companion object {
         val ACTION_TYPES: Set<String> = setOf(
+            // Пассивный tap оператора (CLICK/LONG_CLICK + bounds элемента).
+            OperatorTap.EVENT_TYPE,
             "view_clicked",
+            "view_long_clicked",
             "view_scrolled",
             "view_text_changed",
             "window_state_changed",

@@ -40,6 +40,26 @@ class LatencyTrackerTest {
     }
 
     @Test
+    fun `tap action carries related event id into latency`() {
+        tracker.onEvent(
+            LatencyInput(
+                type = "tap",
+                packageName = "com.app",
+                className = "Main",
+                timestampMs = 100,
+                relatedActionEventId = "tap-1",
+            ),
+        )
+        val obs = tracker.onEvent(
+            LatencyInput("window_content_changed", "com.app", "Main", 2_100),
+        )
+        assertNotNull(obs)
+        assertEquals("tap", obs!!.actionType)
+        assertEquals("tap-1", obs.relatedActionEventId)
+        assertEquals(2_000L, obs.latencyMs)
+    }
+
+    @Test
     fun `scroll and text input are actions`() {
         tracker.onEvent(LatencyInput("view_scrolled", "com.app", "List", 100))
         val scrollLatency = tracker.onEvent(

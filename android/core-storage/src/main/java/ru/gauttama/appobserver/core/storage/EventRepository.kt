@@ -34,6 +34,7 @@ class EventRepository(
         private val STRUCTURAL_TYPES = setOf(
             "latency",
             "voice_frustration",
+            "tap",
             "session_started",
             "session_stopped",
         )

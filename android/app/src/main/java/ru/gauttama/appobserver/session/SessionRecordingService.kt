@@ -306,12 +306,18 @@ class SessionRecordingService : Service() {
     }
 
     private suspend fun handleLatencySignal(sessionId: String, event: ObserverEvent) {
-        if (event.source != EventSource.TARGET_APP) return
+        if (event.source != EventSource.TARGET_APP &&
+            event.source != EventSource.OPERATOR
+        ) {
+            return
+        }
         if (event.type !in LatencyTracker.ACTION_TYPES &&
             event.type !in LatencyTracker.RESPONSE_TYPES
         ) {
             return
         }
+        // view_clicked дублирует tap → latency только от tap / прочих действий.
+        if (event.type == "view_clicked" || event.type == "view_long_clicked") return
         val input = toLatencyInput(event) ?: return
         val observation = latencyTracker.onEvent(input) ?: return
         persistLatency(sessionId, observation)
@@ -328,11 +334,15 @@ class SessionRecordingService : Service() {
         val obj = runCatching {
             payloadJson.parseToJsonElement(event.payloadJson).jsonObject
         }.getOrNull() ?: return null
+        val className = obj.stringProp("screenClass")
+            ?: obj.stringProp("elementClass")
+            ?: obj.stringProp("className")
         return LatencyInput(
             type = event.type,
             packageName = obj.stringProp("packageName"),
-            className = obj.stringProp("className"),
+            className = className,
             timestampMs = event.timestampMs,
+            relatedActionEventId = if (event.type == "tap") event.id else null,
         )
     }
 
