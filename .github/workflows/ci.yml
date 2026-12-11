@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, "feature/**"]
+    branches: [main, develop, "feature/**", "cursor/**"]
   pull_request:
-    branches: [main, develop, "feature/**"]
+    # cursor/** — base стековых PR (например OperatorBot → time-sync).
+    branches: [main, develop, "feature/**", "cursor/**"]
 
 # Разделяем push и pull_request, чтобы взаимно не отменять друг друга.
 concurrency:
