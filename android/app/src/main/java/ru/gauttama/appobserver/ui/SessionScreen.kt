@@ -83,6 +83,16 @@ fun SessionScreen(
         }
     }
 
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.setVoiceFrustrationOptIn(true)
+        } else {
+            viewModel.setVoiceFrustrationOptIn(false)
+        }
+    }
+
     Scaffold { padding ->
         Column(
             modifier = Modifier
@@ -138,6 +148,36 @@ fun SessionScreen(
                 Switch(
                     checked = state.aiAnalysisOptIn,
                     onCheckedChange = viewModel::setAiAnalysisOptIn,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Голосовой триггер (мат)", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (state.voiceFrustrationAvailable) {
+                            "On-device только. Текст и звук не сохраняются — только факт. " +
+                                "По умолчанию выкл. Порог задержки UI: ${state.latencyThresholdMs} мс."
+                        } else {
+                            "On-device SpeechRecognizer недоступен на этом устройстве " +
+                                "(облако не используется). Тумблер неактивен."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = state.voiceFrustrationEnabled,
+                    enabled = state.voiceFrustrationAvailable,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            viewModel.setVoiceFrustrationOptIn(false)
+                        }
+                    },
                 )
             }
 
@@ -252,6 +292,12 @@ private fun DiagnosticsPanel(state: SessionUiState) {
             style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "latency порог: ${state.latencyThresholdMs} мс · voice_frustration: " +
+                DiagnosticsUiLogic.yesNo(state.voiceFrustrationEnabled) +
+                if (state.voiceFrustrationAvailable) "" else " (on-device н/д)",
+            style = MaterialTheme.typography.bodySmall,
         )
         Text(
             "статус сессии: ${

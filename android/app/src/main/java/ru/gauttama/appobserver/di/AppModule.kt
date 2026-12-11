@@ -13,6 +13,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
+import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
 import ru.gauttama.appobserver.core.model.BufferBudgets
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
@@ -84,6 +85,12 @@ object AppModule {
     @Singleton
     fun provideVoiceCollector(@ApplicationContext context: Context): VoiceCommentCollector =
         VoiceCommentCollector(context)
+
+    @Provides
+    @Singleton
+    fun provideVoiceFrustrationMonitor(
+        @ApplicationContext context: Context,
+    ): VoiceFrustrationMonitor = VoiceFrustrationMonitor(context)
 
     @Provides
     @Singleton
