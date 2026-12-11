@@ -2,6 +2,7 @@ package ru.gauttama.appobserver.collector.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.CoroutineScope
@@ -13,21 +14,23 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.ObserverEvent
+import ru.gauttama.appobserver.core.model.OperatorTap
 import ru.gauttama.appobserver.core.model.PackageAllowlistFilter
 import ru.gauttama.appobserver.core.model.PasswordMasker
 import ru.gauttama.appobserver.core.model.PiiMasker
 import java.util.UUID
 
 /**
- * Принимает события Accessibility **только** из allowlist пакетов.
+ * Пассивный приёмник Accessibility **только** из allowlist пакетов.
  *
- * Защита:
- * 1) пустой allowlist → sentinel в `packageNames` (не «все пакеты»);
- * 2) непустой → `packageNames=null` (все на уровне ОС; Realme ломает узкий список);
- * 3) [PackageAllowlistFilter] отбрасывает всё лишнее в коде.
+ * Не вызывает performAction / dispatchGesture / inject — только слушает.
  *
- * Диагностика: heartbeat на onServiceConnected и каждом событии;
- * UI «подключена» = processBound ∨ свежий heartbeat (см. A11yConnectionStatus).
+ * Защита allowlist:
+ * 1) пустой → sentinel в `packageNames`;
+ * 2) непустой → `packageNames=null` (Realme ломает узкий список) + фильтр в коде.
+ *
+ * Тапы оператора: TYPE_VIEW_CLICKED / LONG_CLICKED → событие [OperatorTap.EVENT_TYPE]
+ * с bounds элемента (не координаты пальца), без сырого текста.
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
@@ -40,7 +43,6 @@ class ObserverAccessibilityService : AccessibilityService() {
             applyPackageNames(packages)
         }
         AccessibilitySessionBridge.heartbeat()
-        // Текущий allowlist (могли опубликовать до connect) — не оставлять null/пустой OS «все».
         applyPackageNames(AccessibilitySessionBridge.allowlistPackages)
         AccessibilitySessionBridge.publishAllowlist(AccessibilitySessionBridge.allowlistPackages)
     }
@@ -48,7 +50,6 @@ class ObserverAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val packageName = event.packageName?.toString()
-        // Heartbeat даже без сессии — UI не врёт «не в процессе», пока Bound и идут события.
         AccessibilitySessionBridge.heartbeat()
 
         val sessionId = AccessibilitySessionBridge.activeSessionId ?: return
@@ -74,25 +75,50 @@ class ObserverAccessibilityService : AccessibilityService() {
             AccessibilitySessionBridge.recordSkipped(packageName, "no_event_sink")
             return
         }
-        val type = mapEventType(event.eventType)
-        val payload = buildPayload(event)
 
-        scope.launch {
-            try {
-                sink.emit(
-                    ObserverEvent(
-                        id = UUID.randomUUID().toString(),
-                        sessionId = sessionId,
-                        timestampMs = System.currentTimeMillis(),
-                        source = EventSource.TARGET_APP,
-                        type = type,
-                        payloadJson = payload,
-                    ),
-                )
-                AccessibilitySessionBridge.recordEvent(type)
-            } catch (t: Throwable) {
-                AccessibilitySessionBridge.recordError("a11y.emit: ${t.javaClass.simpleName}: ${t.message}")
+        val type = mapEventType(event.eventType)
+        if (type == "window_state_changed") {
+            event.className?.toString()?.takeIf { it.isNotBlank() }?.let {
+                AccessibilitySessionBridge.lastScreenClass = it
             }
+        }
+
+        val now = System.currentTimeMillis()
+        val source = event.source
+        try {
+            val tapAction = OperatorTap.actionKindForA11y(type)
+            val tapEvent: ObserverEvent? = if (tapAction != null && packageName != null) {
+                buildTapEvent(sessionId, event, source, packageName, tapAction, now)
+            } else {
+                null
+            }
+            val regularPayload = buildPayload(event, source)
+            val regularEvent = ObserverEvent(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                timestampMs = now,
+                source = EventSource.TARGET_APP,
+                type = type,
+                payloadJson = regularPayload,
+            )
+
+            scope.launch {
+                try {
+                    // Сначала tap (OPERATOR), чтобы latency связалась с ним.
+                    if (tapEvent != null) {
+                        sink.emit(tapEvent)
+                        AccessibilitySessionBridge.recordEvent(OperatorTap.EVENT_TYPE)
+                    }
+                    sink.emit(regularEvent)
+                    AccessibilitySessionBridge.recordEvent(type)
+                } catch (t: Throwable) {
+                    AccessibilitySessionBridge.recordError(
+                        "a11y.emit: ${t.javaClass.simpleName}: ${t.message}",
+                    )
+                }
+            }
+        } finally {
+            recycleQuietly(source)
         }
     }
 
@@ -112,13 +138,13 @@ class ObserverAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_CLICKED or
+                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_FOCUSED or
                 AccessibilityEvent.TYPE_VIEW_SCROLLED
             )
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         info.notificationTimeout = 100
-        // Realme/ColorOS может сбрасывать flags при смене packageNames — выставляем явно.
         info.flags = (
             AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
@@ -135,14 +161,75 @@ class ObserverAccessibilityService : AccessibilityService() {
         AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> "window_state_changed"
         AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "window_content_changed"
         AccessibilityEvent.TYPE_VIEW_CLICKED -> "view_clicked"
+        AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> "view_long_clicked"
         AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> "view_text_changed"
         AccessibilityEvent.TYPE_VIEW_FOCUSED -> "view_focused"
         AccessibilityEvent.TYPE_VIEW_SCROLLED -> "view_scrolled"
         else -> "accessibility_$eventType"
     }
 
-    private fun buildPayload(event: AccessibilityEvent): String {
-        val source = event.source
+    private fun buildTapEvent(
+        sessionId: String,
+        event: AccessibilityEvent,
+        source: AccessibilityNodeInfo?,
+        packageName: String,
+        actionKind: String,
+        nowMs: Long,
+    ): ObserverEvent {
+        val boundsRect = Rect()
+        val hasBounds = source != null && runCatching {
+            source.getBoundsInScreen(boundsRect)
+            true
+        }.getOrDefault(false)
+        val tap = OperatorTap(
+            actionKind = actionKind,
+            packageName = packageName,
+            screenClass = AccessibilitySessionBridge.lastScreenClass
+                ?: event.className?.toString(),
+            elementClass = source?.className?.toString() ?: event.className?.toString(),
+            viewId = source?.viewIdResourceName,
+            bounds = if (hasBounds) {
+                OperatorTap.Bounds(
+                    left = boundsRect.left,
+                    top = boundsRect.top,
+                    right = boundsRect.right,
+                    bottom = boundsRect.bottom,
+                )
+            } else {
+                null
+            },
+            windowId = event.windowId,
+        )
+        val payload = buildJsonObject {
+            put("actionKind", tap.actionKind)
+            put("packageName", tap.packageName)
+            put("screenClass", tap.screenClass)
+            put("elementClass", tap.elementClass)
+            put("viewId", tap.viewId)
+            put("windowId", tap.windowId)
+            val b = tap.bounds
+            if (b != null) {
+                put("boundsLeft", b.left)
+                put("boundsTop", b.top)
+                put("boundsRight", b.right)
+                put("boundsBottom", b.bottom)
+                put("boundsWidth", b.width)
+                put("boundsHeight", b.height)
+            }
+            // Явно: координат пальца нет (нужен touch exploration / overlay — не используем).
+            put("fingerXYAvailable", false)
+        }.toString()
+        return ObserverEvent(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            timestampMs = nowMs,
+            source = EventSource.OPERATOR,
+            type = OperatorTap.EVENT_TYPE,
+            payloadJson = payload,
+        )
+    }
+
+    private fun buildPayload(event: AccessibilityEvent, source: AccessibilityNodeInfo?): String {
         val isPassword = source?.isPassword == true
         val rawText = event.text.joinToString(separator = " ") { it?.toString().orEmpty() }
         val maskedText = PiiMasker.maskText(
@@ -155,7 +242,7 @@ class ObserverAccessibilityService : AccessibilityService() {
             ),
         )
         val maskedDesc = PiiMasker.maskText(event.contentDescription?.toString())
-        val json = buildJsonObject {
+        return buildJsonObject {
             put("packageName", event.packageName?.toString())
             put("className", event.className?.toString())
             put("text", maskedText)
@@ -168,9 +255,7 @@ class ObserverAccessibilityService : AccessibilityService() {
             put("scrollX", event.scrollX)
             put("scrollY", event.scrollY)
             put("windowId", event.windowId)
-        }
-        recycleQuietly(source)
-        return json.toString()
+        }.toString()
     }
 
     private fun recycleQuietly(node: AccessibilityNodeInfo?) {

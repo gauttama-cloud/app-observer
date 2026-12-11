@@ -27,6 +27,13 @@ object AccessibilitySessionBridge {
     @Volatile
     var onAllowlistChanged: ((Set<String>) -> Unit)? = null
 
+    /**
+     * Класс последнего окна (TYPE_WINDOW_STATE_CHANGED) для привязки tap → экран.
+     * Без текста UI.
+     */
+    @Volatile
+    var lastScreenClass: String? = null
+
     data class Diagnostics(
         /** Сырой флаг onServiceConnected / onDestroy в этом процессе. */
         val processBound: Boolean = false,
@@ -171,6 +178,7 @@ object AccessibilitySessionBridge {
     fun clearSessionRuntime() {
         activeSessionId = null
         eventSink = null
+        lastScreenClass = null
     }
 
     fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean =
