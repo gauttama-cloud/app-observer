@@ -6,8 +6,9 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Разделяем push и pull_request, чтобы взаимно не отменять друг друга.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +36,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble debug
-        run: ./gradlew :app:assembleDebug :core-model:test --stacktrace
+        # Retry: Maven Central иногда отвечает 429 при параллельных push+PR runs.
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if ./gradlew :app:assembleDebug :core-model:test --stacktrace; then
+              exit 0
+            fi
+            echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
+            sleep $((i * 20))
+          done
+          exit 1
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
@@ -70,7 +81,7 @@ jobs:
           tag_name: v0.1.0-debug.${{ github.run_number }}
           name: Debug APK v0.1.0-debug.${{ github.run_number }}
           body: |
-            Тестовый debug APK для установки на телефон.
+            Тестовый debug APK для установки на телефон (Realme C75 / Android 14).
 
             - Файл: `app-observer-debug.apk` (подпись debug-ключом)
             - Инструкция: [docs/testing-on-device.md](https://github.com/gauttama-cloud/app-observer/blob/feature/skeleton/docs/testing-on-device.md)
@@ -102,4 +113,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build and test
-        run: ./gradlew test build --stacktrace
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if ./gradlew test build --stacktrace; then
+              exit 0
+            fi
+            echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
+            sleep $((i * 20))
+          done
+          exit 1
