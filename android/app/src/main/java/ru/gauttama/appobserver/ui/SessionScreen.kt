@@ -221,7 +221,12 @@ private fun DiagnosticsPanel(state: SessionUiState) {
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "событий всего: ${state.eventCount} (bridge ${state.bridgeEventsEmitted})",
+            "allowlist→service: ${DiagnosticsUiLogic.yesNo(state.allowlistAppliedToService)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "событий: ${state.eventCount} (emit ${state.bridgeEventsEmitted}, " +
+                "seen ${state.bridgeEventsSeen}, skip ${state.bridgeEventsSkipped})",
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
@@ -231,6 +236,19 @@ private fun DiagnosticsPanel(state: SessionUiState) {
                     System.currentTimeMillis(),
                 )
             }" + (state.lastEventType?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "seen pkg: ${state.lastSeenPackage ?: "—"}",
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "skip: ${state.lastSkippedPackage ?: "—"}" +
+                (state.lastSkipReason?.let { " ($it)" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

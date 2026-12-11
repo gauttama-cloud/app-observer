@@ -37,6 +37,7 @@ import ru.gauttama.appobserver.core.model.SessionInfo
 import ru.gauttama.appobserver.core.model.SessionStatus
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
+import ru.gauttama.appobserver.device.AccessibilityStatus
 import ru.gauttama.appobserver.privacy.ConsentStore
 import java.util.UUID
 import javax.inject.Inject
@@ -113,19 +114,50 @@ class SessionRecordingService : Service() {
             if (!throttler.shouldAccept(event.type, fingerprint, event.timestampMs)) return@EventSink
             repository.appendEvent(event)
         }
+        AccessibilitySessionBridge.resetSessionCounters()
         AccessibilitySessionBridge.activeSessionId = sessionId
-        AccessibilitySessionBridge.publishAllowlist(allowlist)
         AccessibilitySessionBridge.eventSink = sink
+        // Синхронизация с системой: dumpsys Bound / AM list → не ждать только onServiceConnected.
+        if (AccessibilityStatus.isObserverServiceBound(this)) {
+            AccessibilitySessionBridge.heartbeat()
+        }
+        val applied = AccessibilitySessionBridge.publishAllowlist(allowlist)
+
+        val settingsOn = AccessibilityStatus.isObserverServiceEnabled(this)
+        val connected = AccessibilitySessionBridge.isEffectivelyConnected()
+        if (!connected) {
+            // Мягко: не травим UI навсегда — heartbeat/события снимут ошибку сами.
+            AccessibilitySessionBridge.recordError(
+                if (settingsOn) {
+                    "a11y: ожидание bind службы — если события не пойдут, выключите и снова включите спец. возможности"
+                } else {
+                    "a11y: служба выключена в спец. возможностях"
+                },
+            )
+        } else if (!applied) {
+            AccessibilitySessionBridge.recordError(
+                "a11y: allowlist не применён к serviceInfo — служба не подписана на onAllowlistChanged",
+            )
+        } else {
+            AccessibilitySessionBridge.clearError()
+        }
 
         scope.launch {
             try {
+                // Закрыть зависшие ACTIVE до записи новой сессии.
+                repository.stopOtherActiveSessions(sessionId)
                 val packages = allowlist.ifEmpty { allowlistRepository.getPackageNames() }
-                AccessibilitySessionBridge.publishAllowlist(packages)
+                val appliedAgain = AccessibilitySessionBridge.publishAllowlist(packages)
                 if (packages.isEmpty()) {
                     AccessibilitySessionBridge.recordError("fgs: пустой allowlist при старте")
                     AccessibilitySessionBridge.clearSessionRuntime()
                     stopSelf()
                     return@launch
+                }
+                if (!appliedAgain && AccessibilitySessionBridge.isEffectivelyConnected()) {
+                    AccessibilitySessionBridge.recordError(
+                        "a11y: служба подключена, но callback allowlist отсутствует",
+                    )
                 }
                 val consent = consentStore.read()
                 repository.upsertSession(
@@ -147,6 +179,8 @@ class SessionRecordingService : Service() {
                         payloadJson = buildJsonObject {
                             put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
                             put("passwordMask", PasswordMasker.MASK)
+                            put("a11yConnected", AccessibilitySessionBridge.isEffectivelyConnected())
+                            put("allowlistApplied", appliedAgain)
                         }.toString(),
                     ),
                 )
@@ -164,25 +198,28 @@ class SessionRecordingService : Service() {
         val sessionId = AccessibilitySessionBridge.activeSessionId
         AccessibilitySessionBridge.clearSessionRuntime()
 
-        if (sessionId != null) {
-            scope.launch {
-                try {
+        scope.launch {
+            try {
+                val endedAt = System.currentTimeMillis()
+                if (sessionId != null) {
                     repository.appendEvent(
                         ObserverEvent(
                             id = UUID.randomUUID().toString(),
                             sessionId = sessionId,
-                            timestampMs = System.currentTimeMillis(),
+                            timestampMs = endedAt,
                             source = EventSource.SYSTEM,
                             type = "session_stopped",
                             payloadJson = "{}",
                         ),
                     )
-                    repository.stopSession(sessionId, System.currentTimeMillis())
-                } catch (t: Throwable) {
-                    AccessibilitySessionBridge.recordError(
-                        "fgs.stop: ${t.javaClass.simpleName}: ${t.message}",
-                    )
+                    repository.stopSession(sessionId, endedAt)
                 }
+                // Любые остальные ACTIVE (force-stop / повторный Старт без Стоп).
+                repository.stopAllActiveSessions(endedAt)
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError(
+                    "fgs.stop: ${t.javaClass.simpleName}: ${t.message}",
+                )
             }
         }
 
@@ -195,6 +232,20 @@ class SessionRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        // На случай kill FGS без ACTION_STOP — закрыть ACTIVE синхронно (короткий Room UPDATE).
+        val sessionId = AccessibilitySessionBridge.activeSessionId
+        AccessibilitySessionBridge.clearSessionRuntime()
+        try {
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                val endedAt = System.currentTimeMillis()
+                if (sessionId != null) {
+                    repository.stopSession(sessionId, endedAt)
+                }
+                repository.stopAllActiveSessions(endedAt)
+            }
+        } catch (_: Throwable) {
+            // ignore
+        }
         scope.cancel()
         super.onDestroy()
     }

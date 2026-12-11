@@ -20,6 +20,13 @@ interface SessionDao {
     @Query("UPDATE sessions SET endedAtMs = :endedAtMs, status = :status WHERE id = :id")
     suspend fun markStopped(id: String, endedAtMs: Long, status: String = "STOPPED")
 
+    /** Закрыть все зависшие ACTIVE (force-stop / краш без Стоп). */
+    @Query("UPDATE sessions SET endedAtMs = :endedAtMs, status = 'STOPPED' WHERE status = 'ACTIVE'")
+    suspend fun stopAllActive(endedAtMs: Long): Int
+
+    @Query("UPDATE sessions SET endedAtMs = :endedAtMs, status = 'STOPPED' WHERE status = 'ACTIVE' AND id != :exceptId")
+    suspend fun stopOtherActive(endedAtMs: Long, exceptId: String): Int
+
     @Query("DELETE FROM sessions")
     suspend fun deleteAll()
 }

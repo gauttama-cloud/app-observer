@@ -38,6 +38,72 @@ class PiiMaskerTest {
         assertTrue(result.contains(PiiMasker.REDACTED))
     }
 
+    /** Eve debug.31: калькулятор/OCR — `test@example,com`, `user@test,com` утекали в Room. */
+    @Test
+    fun `masks email with comma semicolon space instead of dot`() {
+        for (raw in listOf(
+            "test@example,com",
+            "user@test,com",
+            "user@test;com",
+            "user@example com",
+            "user @ example.com",
+            "user@ example.com",
+        )) {
+            val result = PiiMasker.maskText("префикс $raw суффикс")!!
+            assertFalse("leaked in: $result (from $raw)", result.contains(raw))
+            assertFalse("local part leaked: $result", result.contains("example") || result.contains("@test"))
+            assertFalse("@ leaked: $result", result.contains('@'))
+            assertTrue("expected redacted for $raw in: $result", result.contains(PiiMasker.REDACTED))
+        }
+    }
+
+    @Test
+    fun `masks glued domain without TLD separator`() {
+        val result = PiiMasker.maskText("###test@examplecom###")!!
+        assertFalse(result.contains("test@examplecom"))
+        assertFalse(result.contains('@'))
+        assertTrue(result.contains(PiiMasker.REDACTED))
+    }
+
+    @Test
+    fun `masks partial emails while typing character by character`() {
+        val steps = listOf(
+            "u@",
+            "us@",
+            "user@",
+            "user@e",
+            "user@ex",
+            "user@exa",
+            "user@example",
+            "user@example.",
+            "user@example.c",
+            "user@example.co",
+            "user@example.com",
+            "user@example,c",
+            "user@example,co",
+            "user@example,com",
+            "@ex.com",
+        )
+        for (step in steps) {
+            val result = PiiMasker.maskText(step)!!
+            assertFalse("partial leaked ($step): $result", result.contains('@'))
+            assertTrue("expected redacted for step $step: $result", result.contains(PiiMasker.REDACTED))
+        }
+    }
+
+    @Test
+    fun `masks calculator expression with mixed emails from Eve sample`() {
+        val sample =
+            "##×# ### ###π##+^### ###+###test@example,com### ###+###user@test,com## ###+###user@test,com##"
+        val result = PiiMasker.maskText(sample)!!
+        assertFalse(result.contains("test@example,com"))
+        assertFalse(result.contains("user@test,com"))
+        assertFalse(result.contains('@'))
+        assertFalse(result.contains("example"))
+        assertTrue(result.contains(PiiMasker.REDACTED))
+        assertFalse(result.any { it.isDigit() })
+    }
+
     @Test
     fun `replaces all remaining digits with hash preserving length`() {
         val result = PiiMasker.maskText("заказ №42, код 7")!!

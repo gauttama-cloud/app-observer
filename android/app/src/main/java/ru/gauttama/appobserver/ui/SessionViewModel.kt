@@ -70,6 +70,12 @@ data class SessionUiState(
     val lastEventAtMs: Long? = null,
     val lastEventType: String? = null,
     val bridgeEventsEmitted: Long = 0,
+    val bridgeEventsSeen: Long = 0,
+    val bridgeEventsSkipped: Long = 0,
+    val lastSeenPackage: String? = null,
+    val lastSkippedPackage: String? = null,
+    val lastSkipReason: String? = null,
+    val allowlistAppliedToService: Boolean = false,
     val lastError: String? = null,
 ) {
     /** Список для LazyColumn: выбранные сверху, поиск, без лагов на UI. */
@@ -128,7 +134,7 @@ class SessionViewModel @Inject constructor(
             batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
             accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
             notificationsGranted = SessionRecordingService.canPostNotifications(context),
-            serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+            serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -172,8 +178,14 @@ class SessionViewModel @Inject constructor(
             AccessibilitySessionBridge.diagnostics.collect { d ->
                 _state.update {
                     it.copy(
-                        serviceConnected = d.serviceConnected,
+                        serviceConnected = d.isEffectivelyConnected(),
                         bridgeEventsEmitted = d.eventsEmitted,
+                        bridgeEventsSeen = d.eventsSeen,
+                        bridgeEventsSkipped = d.eventsSkipped,
+                        lastSeenPackage = d.lastSeenPackage,
+                        lastSkippedPackage = d.lastSkippedPackage,
+                        lastSkipReason = d.lastSkipReason,
+                        allowlistAppliedToService = d.allowlistAppliedToService,
                         lastEventAtMs = d.lastEventAtMs,
                         lastEventType = d.lastEventType,
                         lastError = d.lastError,
@@ -234,12 +246,16 @@ class SessionViewModel @Inject constructor(
     }
 
     fun refreshServiceStatuses() {
+        if (AccessibilityStatus.isObserverServiceBound(context)) {
+            AccessibilitySessionBridge.heartbeat()
+        }
         _state.update {
             it.copy(
                 batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
                 accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
                 notificationsGranted = SessionRecordingService.canPostNotifications(context),
-                serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+                serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
+                lastError = AccessibilitySessionBridge.diagnostics.value.lastError,
             )
         }
     }
@@ -284,7 +300,7 @@ class SessionViewModel @Inject constructor(
                         DevicePowerHints.isIgnoringBatteryOptimizations(context),
                     accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
                     notificationsGranted = SessionRecordingService.canPostNotifications(context),
-                    serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+                    serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
                     statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }
