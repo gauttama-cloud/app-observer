@@ -12,9 +12,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
-import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.ui.ConsentScreen
-import ru.gauttama.appobserver.ui.DeviceHintsScreen
 import ru.gauttama.appobserver.ui.SessionScreen
 import ru.gauttama.appobserver.ui.SessionViewModel
 import ru.gauttama.appobserver.ui.theme.AppObserverTheme
@@ -32,29 +30,22 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            viewModel.refreshBatteryStatus()
+                            viewModel.refreshServiceStatuses()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
-                when {
-                    state.showConsent -> ConsentScreen(
+                // После согласия сразу главный экран со списком приложений
+                // (без промежуточного полноэкранного диалога выбора).
+                if (state.showConsent) {
+                    ConsentScreen(
                         selectedAppsSummary = state.selectedAppsSummary,
                         onAccept = viewModel::grantConsentForSkeleton,
                         onDecline = { finish() },
                     )
-                    state.showDeviceHints -> DeviceHintsScreen(
-                        batteryOptimizationsIgnored = state.batteryOptimizationsIgnored,
-                        onOpenAppDetails = { DevicePowerHints.openAppDetails(this) },
-                        onOpenBatterySettings = {
-                            DevicePowerHints.openBatteryOptimizationSettings(this)
-                        },
-                        onOpenAccessibility = { DevicePowerHints.openAccessibilitySettings(this) },
-                        onRefresh = viewModel::refreshBatteryStatus,
-                        onContinue = viewModel::dismissDeviceHints,
-                    )
-                    else -> SessionScreen(viewModel = viewModel)
+                } else {
+                    SessionScreen(viewModel = viewModel)
                 }
             }
         }
