@@ -1,9 +1,7 @@
 package ru.gauttama.appobserver.ui
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -33,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.gauttama.appobserver.device.DevicePowerHints
 
 @Composable
 fun SessionScreen(
@@ -75,6 +74,19 @@ fun SessionScreen(
                 style = MaterialTheme.typography.labelLarge,
             )
             Text(
+                text = if (state.batteryOptimizationsIgnored) {
+                    "Батарея: оптимизация выкл. ✓"
+                } else {
+                    "Батарея: оптимизация вкл. — Realme может убить сервис"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.batteryOptimizationsIgnored) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+            Text(
                 text = if (state.serverConfigured) {
                     "Сервер: настроен"
                 } else {
@@ -107,9 +119,7 @@ fun SessionScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    },
+                    onClick = { DevicePowerHints.openAccessibilitySettings(context) },
                 ) { Text("Accessibility") }
                 OutlinedButton(
                     onClick = {
@@ -121,6 +131,15 @@ fun SessionScreen(
                     },
                     enabled = state.sessionId != null,
                 ) { Text("Экспорт сессии") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { DevicePowerHints.openAppDetails(context) }) {
+                    Text("Приложение / ограничения")
+                }
+                OutlinedButton(
+                    onClick = { DevicePowerHints.openBatteryOptimizationSettings(context) },
+                ) { Text("Батарея") }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "ru.gauttama.appobserver.collector.voice"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         minSdk = 26

@@ -30,6 +30,7 @@ import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
+import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
@@ -52,7 +53,9 @@ data class SessionUiState(
     val screenCaptureEnabled: Boolean = false,
     val voiceEnabled: Boolean = false,
     val showConsent: Boolean = true,
+    val showDeviceHints: Boolean = false,
     val serverConfigured: Boolean = false,
+    val batteryOptimizationsIgnored: Boolean = true,
 ) {
     val filteredApps: List<LaunchableApp>
         get() {
@@ -89,7 +92,10 @@ class SessionViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
-        SessionUiState(serverConfigured = uploadConstraints.isServerConfigured),
+        SessionUiState(
+            serverConfigured = uploadConstraints.isServerConfigured,
+            batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
+        ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
@@ -98,6 +104,7 @@ class SessionViewModel @Inject constructor(
 
     init {
         refreshConsent()
+        refreshBatteryStatus()
         refreshInstalledApps()
         viewModelScope.launch {
             allowlistRepository.observeAllowlist().collect { entities ->
@@ -152,13 +159,16 @@ class SessionViewModel @Inject constructor(
     fun refreshConsent() {
         val consent = consentStore.read()
         _state.update {
+            val granted = consent.journalConsentGranted
             it.copy(
-                consentGranted = consent.journalConsentGranted,
+                consentGranted = granted,
                 screenCaptureEnabled = consent.screenCaptureOptIn,
                 voiceEnabled = consent.voiceOptIn,
-                showConsent = !consent.journalConsentGranted,
+                showConsent = !granted,
+                // После согласия сразу показываем подсказки Realme/Android 14.
+                showDeviceHints = granted && it.showDeviceHints,
                 statusMessage = statusFor(
-                    consent.journalConsentGranted,
+                    granted,
                     it.allowlist,
                     it.isRecording,
                     it.sessionId,
@@ -168,11 +178,25 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    fun refreshBatteryStatus() {
+        _state.update {
+            it.copy(
+                batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
+            )
+        }
+    }
+
+    fun dismissDeviceHints() {
+        _state.update { it.copy(showDeviceHints = false) }
+    }
+
     fun grantConsentForSkeleton() {
         consentStore.grantJournalConsent()
         consentStore.setScreenCaptureOptIn(false)
         consentStore.setVoiceOptIn(false)
         refreshConsent()
+        refreshBatteryStatus()
+        _state.update { it.copy(showConsent = false, showDeviceHints = true) }
     }
 
     fun revokeConsentAndDelete() {
@@ -190,6 +214,10 @@ class SessionViewModel @Inject constructor(
                 SessionUiState(
                     apps = it.apps,
                     showConsent = true,
+                    showDeviceHints = false,
+                    serverConfigured = uploadConstraints.isServerConfigured,
+                    batteryOptimizationsIgnored =
+                        DevicePowerHints.isIgnoringBatteryOptimizations(context),
                     statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }

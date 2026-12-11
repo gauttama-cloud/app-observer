@@ -9,12 +9,12 @@ plugins {
 
 android {
     namespace = "ru.gauttama.appobserver"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "ru.gauttama.appobserver"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 1
         versionName = "0.1.0-skeleton"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
