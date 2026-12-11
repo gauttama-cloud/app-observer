@@ -3,7 +3,9 @@ package ru.gauttama.appobserver.apps
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.core.graphics.drawable.toBitmap
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,9 @@ data class LaunchableApp(
 /**
  * Каталог установленных приложений через launcher-интент
  * (без QUERY_ALL_PACKAGES; нужен `<queries>` в манифесте).
+ *
+ * На Android 13+/Realme используем ResolveInfoFlags — старый overload
+ * на части OEM возвращает пустой список («ничего не показывает»).
  */
 @Singleton
 class InstalledAppsCatalog @Inject constructor(
@@ -31,7 +36,7 @@ class InstalledAppsCatalog @Inject constructor(
         val pm = context.packageManager
         val own = context.packageName
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolves = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        val resolves = queryLauncherActivities(pm, intent)
         resolves
             .mapNotNull { ri ->
                 val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
@@ -44,5 +49,29 @@ class InstalledAppsCatalog @Inject constructor(
             }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
+    }
+
+    private fun queryLauncherActivities(pm: PackageManager, intent: Intent): List<ResolveInfo> {
+        // Realme/ColorOS API 34: старый overload иногда пустой; ResolveInfoFlags + fallback.
+        val primary = if (Build.VERSION.SDK_INT >= 33) {
+            pm.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        }
+        if (primary.isNotEmpty()) return primary
+
+        return if (Build.VERSION.SDK_INT >= 33) {
+            pm.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, 0)
+        }
     }
 }

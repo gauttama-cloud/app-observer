@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -45,15 +47,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ru.gauttama.appobserver.apps.LaunchableApp
+import ru.gauttama.appobserver.core.model.DiagnosticsUiLogic
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.device.DevicePowerHints
+import ru.gauttama.appobserver.session.SessionRecordingService
 
 /**
  * Главный экран: список установленных приложений — основной контент.
- * Статус службы и старт сессии — компактная шапка.
- *
- * «Старт» disabled без allowlist / Accessibility — с явной причиной под кнопкой
- * (на debug.9/.16 выглядел «мёртвым» без объяснения).
+ * Статус службы и старт сессии — компактная шапка + блок «Диагностика».
  */
 @Composable
 fun SessionScreen(
@@ -66,7 +67,21 @@ fun SessionScreen(
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
+    ) { result ->
+        viewModel.refreshServiceStatuses()
+        val notificationsOk = if (Build.VERSION.SDK_INT >= 33) {
+            result[Manifest.permission.POST_NOTIFICATIONS] == true &&
+                SessionRecordingService.canPostNotifications(context)
+        } else {
+            true
+        }
+        if (notificationsOk) {
+            viewModel.startSession()
+        } else {
+            // Ошибка уже в диагностике через startSession / FGS; обновим статус.
+            viewModel.startSession()
+        }
+    }
 
     Scaffold { padding ->
         Column(
@@ -78,21 +93,20 @@ fun SessionScreen(
             CompactSessionHeader(
                 state = state,
                 onStart = {
-                    val permissions = buildList {
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            add(Manifest.permission.POST_NOTIFICATIONS)
-                        }
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        !SessionRecordingService.canPostNotifications(context)
+                    ) {
+                        permissionLauncher.launch(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        )
+                    } else {
+                        viewModel.startSession()
                     }
-                    if (permissions.isNotEmpty()) {
-                        permissionLauncher.launch(permissions.toTypedArray())
-                    }
-                    viewModel.startSession()
                 },
                 onStop = viewModel::stopSession,
                 onAccessibility = { DevicePowerHints.openAccessibilitySettings(context) },
                 onFocusAppList = {
                     scope.launch {
-                        // 0 = первая строка списка приложений в LazyColumn ниже шапки
                         listState.animateScrollToItem(0)
                     }
                 },
@@ -105,6 +119,8 @@ fun SessionScreen(
                 onBattery = { DevicePowerHints.openBatteryOptimizationSettings(context) },
                 onRevoke = viewModel::revokeConsentAndDelete,
             )
+
+            DiagnosticsPanel(state = state)
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Row(
@@ -170,6 +186,72 @@ fun SessionScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticsPanel(state: SessionUiState) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("Диагностика", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "служба в настройках: ${DiagnosticsUiLogic.yesNo(state.accessibilityEnabled)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "служба подключена: ${DiagnosticsUiLogic.yesNo(state.serviceConnected)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "уведомления: ${DiagnosticsUiLogic.yesNo(state.notificationsGranted)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "выбрано приложений: ${state.selectedCount}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "событий всего: ${state.eventCount} (bridge ${state.bridgeEventsEmitted})",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "последнее событие: ${
+                DiagnosticsUiLogic.formatLastEventAt(
+                    state.lastEventAtMs,
+                    System.currentTimeMillis(),
+                )
+            }" + (state.lastEventType?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "статус сессии: ${
+                DiagnosticsUiLogic.sessionStatus(state.isRecording, state.sessionId)
+            }",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "ошибка: ${DiagnosticsUiLogic.errorLine(state.lastError)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.lastError.isNullOrBlank()) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -248,7 +330,6 @@ private fun CompactSessionHeader(
             ) { Text("Экспорт") }
         }
 
-        // Явная причина, почему Старт/Стоп неактивны (не «мёртвые» кнопки без текста).
         controls.startHintMessage?.let { hint ->
             Text(
                 text = hint,

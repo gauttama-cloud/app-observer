@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +64,13 @@ data class SessionUiState(
     val serverConfigured: Boolean = false,
     val batteryOptimizationsIgnored: Boolean = true,
     val accessibilityEnabled: Boolean = false,
+    /** Служба реально подключена (onServiceConnected), не только «вкл» в настройках. */
+    val serviceConnected: Boolean = false,
+    val notificationsGranted: Boolean = true,
+    val lastEventAtMs: Long? = null,
+    val lastEventType: String? = null,
+    val bridgeEventsEmitted: Long = 0,
+    val lastError: String? = null,
 ) {
     /** Список для LazyColumn: выбранные сверху, поиск, без лагов на UI. */
     val displayApps: List<LaunchableApp>
@@ -119,12 +127,16 @@ class SessionViewModel @Inject constructor(
             serverConfigured = uploadConstraints.isServerConfigured,
             batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
             accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
+            notificationsGranted = SessionRecordingService.canPostNotifications(context),
+            serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
     val allowlistFlow = allowlistRepository.observeAllowlist()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private var eventsJob: Job? = null
 
     init {
         refreshConsent()
@@ -146,6 +158,25 @@ class SessionViewModel @Inject constructor(
                             it.sessionId,
                             it.eventCount,
                         ),
+                    )
+                }
+            }
+        }
+        // Живое обновление «служба вкл» (ContentObserver + AccessibilityManager), не только onResume.
+        viewModelScope.launch {
+            AccessibilityStatus.observeEnabled(context).collect { enabled ->
+                _state.update { it.copy(accessibilityEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            AccessibilitySessionBridge.diagnostics.collect { d ->
+                _state.update {
+                    it.copy(
+                        serviceConnected = d.serviceConnected,
+                        bridgeEventsEmitted = d.eventsEmitted,
+                        lastEventAtMs = d.lastEventAtMs,
+                        lastEventType = d.lastEventType,
+                        lastError = d.lastError,
                     )
                 }
             }
@@ -207,6 +238,8 @@ class SessionViewModel @Inject constructor(
             it.copy(
                 batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
                 accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
+                notificationsGranted = SessionRecordingService.canPostNotifications(context),
+                serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
             )
         }
     }
@@ -222,7 +255,6 @@ class SessionViewModel @Inject constructor(
         consentStore.grantJournalConsent()
         consentStore.setScreenCaptureOptIn(false)
         consentStore.setVoiceOptIn(false)
-        // ai_analysis_opt_in сохраняется тем значением, что выбрал пользователь на экране согласия
         refreshConsent()
         refreshServiceStatuses()
         _state.update { it.copy(showConsent = false) }
@@ -233,12 +265,15 @@ class SessionViewModel @Inject constructor(
             if (_state.value.isRecording) {
                 SessionRecordingService.stop(context)
             }
+            eventsJob?.cancel()
+            eventsJob = null
             repository.deleteAllLocalData()
             allowlistRepository.clear()
             consentStore.revokeAll()
             deviceIdentity.clear()
             mediaProjectionStub.stop()
             AccessibilitySessionBridge.publishAllowlist(emptySet())
+            AccessibilitySessionBridge.clearSessionRuntime()
             _state.update {
                 SessionUiState(
                     apps = it.apps,
@@ -248,6 +283,8 @@ class SessionViewModel @Inject constructor(
                     batteryOptimizationsIgnored =
                         DevicePowerHints.isIgnoringBatteryOptimizations(context),
                     accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
+                    notificationsGranted = SessionRecordingService.canPostNotifications(context),
+                    serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
                     statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }
@@ -259,8 +296,18 @@ class SessionViewModel @Inject constructor(
         viewModelScope.launch {
             _state.update { it.copy(appsLoading = true) }
             val apps = runCatching { appsCatalog.listLaunchableApps() }
-                .onFailure { e -> Log.e(TAG, "Не удалось загрузить приложения", e) }
+                .onFailure { e ->
+                    Log.e(TAG, "Не удалось загрузить приложения", e)
+                    AccessibilitySessionBridge.recordError(
+                        "apps: ${e.javaClass.simpleName}: ${e.message}",
+                    )
+                }
                 .getOrDefault(emptyList())
+            if (apps.isEmpty()) {
+                AccessibilitySessionBridge.recordError(
+                    "apps: список launcher пуст (проверьте <queries> / OEM)",
+                )
+            }
             _state.update { it.copy(apps = apps, appsLoading = false) }
         }
     }
@@ -278,6 +325,10 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Старт сессии. Вызывать **после** выдачи POST_NOTIFICATIONS (Android 13+),
+     * иначе FGS на Realme/Android 14 падает молча.
+     */
     fun startSession() {
         refreshServiceStatuses()
         val snapshot = _state.value
@@ -291,6 +342,18 @@ class SessionViewModel @Inject constructor(
             }
             return
         }
+        if (!SessionRecordingService.canPostNotifications(context)) {
+            AccessibilitySessionBridge.recordError(
+                "Старт: нет разрешения на уведомления (нужно для FGS Android 14)",
+            )
+            _state.update {
+                it.copy(
+                    notificationsGranted = false,
+                    statusMessage = "Разрешите уведомления, затем снова нажмите «Старт».",
+                )
+            }
+            return
+        }
         val allowlist = snapshot.allowlist
         val sessionId = UUID.randomUUID().toString()
         SessionRecordingService.start(context, sessionId, allowlist.toList())
@@ -299,10 +362,12 @@ class SessionViewModel @Inject constructor(
                 isRecording = true,
                 sessionId = sessionId,
                 eventCount = 0,
+                notificationsGranted = true,
                 statusMessage = statusFor(true, allowlist, true, sessionId, 0),
             )
         }
-        viewModelScope.launch {
+        eventsJob?.cancel()
+        eventsJob = viewModelScope.launch {
             repository.observeEvents(sessionId).collect { events ->
                 _state.update { state ->
                     state.copy(
@@ -324,6 +389,8 @@ class SessionViewModel @Inject constructor(
         val sessionId = _state.value.sessionId
         SessionRecordingService.stop(context)
         mediaProjectionStub.stop()
+        eventsJob?.cancel()
+        eventsJob = null
         val uploadHint = if (uploadConstraints.isServerConfigured) {
             "Выгрузка по сети поставлена в очередь."
         } else {

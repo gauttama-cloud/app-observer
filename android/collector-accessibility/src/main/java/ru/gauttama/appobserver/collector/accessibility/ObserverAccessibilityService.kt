@@ -24,7 +24,10 @@ import java.util.UUID
  * Двойная защита:
  * 1) `serviceInfo.packageNames` ограничивает доставку на уровне ОС;
  * 2) [PackageAllowlistFilter] отбрасывает всё лишнее в коде
- *    (пустой allowlist → тишина; своё приложение / системные — всегда нет).
+ *    (пустой allowlist → sentinel packageNames, не «все пакеты»).
+ *
+ * На Realme/ColorOS важно заново выставлять flags при каждом applyPackageNames —
+ * иначе OEM сбрасывает flagReportViewIds / retrieveInteractiveWindows.
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
@@ -36,6 +39,8 @@ class ObserverAccessibilityService : AccessibilityService() {
         AccessibilitySessionBridge.onAllowlistChanged = { packages ->
             applyPackageNames(packages)
         }
+        AccessibilitySessionBridge.markServiceConnected(true)
+        // Текущий allowlist (могли опубликовать до connect) — не оставлять null/пустой OS «все».
         applyPackageNames(AccessibilitySessionBridge.allowlistPackages)
     }
 
@@ -57,34 +62,37 @@ class ObserverAccessibilityService : AccessibilityService() {
         val payload = buildPayload(event)
 
         scope.launch {
-            sink.emit(
-                ObserverEvent(
-                    id = UUID.randomUUID().toString(),
-                    sessionId = sessionId,
-                    timestampMs = System.currentTimeMillis(),
-                    source = EventSource.TARGET_APP,
-                    type = type,
-                    payloadJson = payload,
-                ),
-            )
+            try {
+                sink.emit(
+                    ObserverEvent(
+                        id = UUID.randomUUID().toString(),
+                        sessionId = sessionId,
+                        timestampMs = System.currentTimeMillis(),
+                        source = EventSource.TARGET_APP,
+                        type = type,
+                        payloadJson = payload,
+                    ),
+                )
+                AccessibilitySessionBridge.recordEvent(type)
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError("a11y.emit: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
     }
 
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (AccessibilitySessionBridge.onAllowlistChanged != null) {
-            AccessibilitySessionBridge.onAllowlistChanged = null
-        }
+        AccessibilitySessionBridge.onAllowlistChanged = null
+        AccessibilitySessionBridge.markServiceConnected(false)
         scope.cancel()
         super.onDestroy()
     }
 
     private fun applyPackageNames(allowlist: Set<String>) {
-        val info = serviceInfo ?: return
+        val info = serviceInfo ?: AccessibilityServiceInfo()
         info.packageNames = PackageAllowlistFilter.packageNamesForServiceInfo(allowlist, ownPackage)
-        // Сохраняем типы событий из xml-конфига
-        info.eventTypes = info.eventTypes or (
+        info.eventTypes = (
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_CLICKED or
@@ -93,7 +101,18 @@ class ObserverAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_VIEW_SCROLLED
             )
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-        serviceInfo = info
+        info.notificationTimeout = 100
+        // Realme/ColorOS может сбрасывать flags при смене packageNames — выставляем явно.
+        info.flags = (
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            )
+        try {
+            serviceInfo = info
+        } catch (t: Throwable) {
+            AccessibilitySessionBridge.recordError("a11y.serviceInfo: ${t.message}")
+        }
     }
 
     private fun mapEventType(eventType: Int): String = when (eventType) {
