@@ -2,6 +2,27 @@
 	email {$ACME_EMAIL}
 }
 
+# HTTP на голый IP (без TLS). Задайте APP_IP в .env, например 45.67.59.150
+http://{$APP_IP} {
+	encode gzip
+	reverse_proxy server:8080
+
+	request_body {
+		max_size {$MAX_BODY_BYTES}
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# HTTPS через домен или sslip.io (Let's Encrypt). Пример: 45-67-59-150.sslip.io
 {$APP_DOMAIN} {
 	encode gzip
 	reverse_proxy server:8080
@@ -11,7 +32,6 @@
 	}
 
 	header {
-		# Базовая hardening; приложение само отвечает JSON.
 		-Server
 		X-Content-Type-Options nosniff
 	}

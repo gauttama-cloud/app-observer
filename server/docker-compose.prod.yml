@@ -1,6 +1,6 @@
-# Production: Ktor + Postgres (том) + Caddy (авто TLS).
-# Запуск из каталога server/:
-#   cp .env.example .env   # заполнить секреты
+# Production: Ktor + Postgres (том) + Caddy (HTTP на IP + TLS на домене/sslip).
+# На VPS ~1 ГБ RAM: собирайте runtime-артефакт локально (см. Dockerfile.runtime).
+#   cp .env.example .env && заполнить секреты/APP_IP/APP_DOMAIN
 #   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 services:
   postgres:
@@ -10,6 +10,20 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-app_observer}
       POSTGRES_USER: ${POSTGRES_USER:-app_observer}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - max_connections=40
+      - -c
+      - wal_buffers=4MB
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,13 +31,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    mem_limit: 256m
+    memswap_limit: 512m
     networks:
       - internal
 
   server:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: ${SERVER_DOCKERFILE:-Dockerfile.runtime}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -42,14 +58,17 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx256m -Xms64m}
     expose:
       - "8080"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
       interval: 15s
       timeout: 5s
-      start_period: 40s
-      retries: 5
+      start_period: 50s
+      retries: 8
+    mem_limit: 384m
+    memswap_limit: 768m
     networks:
       - internal
 
@@ -63,6 +82,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
+      APP_IP: ${APP_IP:?set APP_IP in .env}
       APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
       MAX_BODY_BYTES: ${MAX_BODY_BYTES:-2097152}
@@ -70,6 +90,8 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    mem_limit: 96m
+    memswap_limit: 192m
     networks:
       - internal
       - edge

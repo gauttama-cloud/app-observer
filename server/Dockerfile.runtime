@@ -1,0 +1,20 @@
+# Runtime-only образ: на VPS с малой RAM собирайте installDist локально:
+#   ./gradlew installDist -x test
+#   rm -rf dist && mkdir -p dist && cp -a build/install/app-observer-server dist/
+#   docker compose -f docker-compose.prod.yml --env-file .env build
+FROM eclipse-temurin:21-jre-jammy
+WORKDIR /app
+RUN useradd --system --create-home --uid 10001 appuser \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY dist/app-observer-server /app
+RUN chown -R appuser:appuser /app
+USER appuser
+ENV PORT=8080
+# Переопределяется compose: JAVA_TOOL_OPTIONS
+ENV JAVA_TOOL_OPTIONS="-Xmx256m -Xms64m"
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
+  CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
+CMD ["/app/bin/app-observer-server"]
