@@ -67,6 +67,8 @@ data class SessionUiState(
     val latencyThresholdMs: Long = 1_000L,
     val showConsent: Boolean = true,
     val serverConfigured: Boolean = false,
+    val serverBaseUrl: String = "",
+    val deviceApiKey: String = "",
     val batteryOptimizationsIgnored: Boolean = true,
     val accessibilityEnabled: Boolean = false,
     /** Служба реально подключена (onServiceConnected), не только «вкл» в настройках. */
@@ -137,7 +139,9 @@ class SessionViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(
         SessionUiState(
-            serverConfigured = uploadConstraints.isServerConfigured,
+            serverConfigured = settingsStore.uploadConstraints(uploadConstraints).isServerConfigured,
+            serverBaseUrl = settingsStore.serverBaseUrl(),
+            deviceApiKey = settingsStore.deviceApiKey(),
             batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
             accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
             notificationsGranted = SessionRecordingService.canPostNotifications(context),
@@ -340,12 +344,15 @@ class SessionViewModel @Inject constructor(
             mediaProjectionStub.stop()
             AccessibilitySessionBridge.publishAllowlist(emptySet())
             AccessibilitySessionBridge.clearSessionRuntime()
+            val upload = settingsStore.uploadConstraints(uploadConstraints)
             _state.update {
                 SessionUiState(
                     apps = it.apps,
                     appsLoading = false,
                     showConsent = true,
-                    serverConfigured = uploadConstraints.isServerConfigured,
+                    serverConfigured = upload.isServerConfigured,
+                    serverBaseUrl = upload.serverBaseUrl,
+                    deviceApiKey = upload.deviceApiKey,
                     batteryOptimizationsIgnored =
                         DevicePowerHints.isIgnoringBatteryOptimizations(context),
                     accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
@@ -460,10 +467,11 @@ class SessionViewModel @Inject constructor(
         mediaProjectionStub.stop()
         eventsJob?.cancel()
         eventsJob = null
-        val uploadHint = if (uploadConstraints.isServerConfigured) {
+        val upload = settingsStore.uploadConstraints(uploadConstraints)
+        val uploadHint = if (upload.isServerConfigured) {
             "Выгрузка по сети поставлена в очередь."
         } else {
-            "Сервер не настроен — события в буфере. Экспорт сессии."
+            "Сервер/ключ не заданы — события в буфере. Экспорт сессии."
         }
         _state.update {
             it.copy(
@@ -530,33 +538,62 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    fun onServerBaseUrlChange(value: String) {
+        _state.update { it.copy(serverBaseUrl = value) }
+    }
+
+    fun onDeviceApiKeyChange(value: String) {
+        _state.update { it.copy(deviceApiKey = value) }
+    }
+
+    fun saveServerSettings() {
+        val url = _state.value.serverBaseUrl.trim().trimEnd('/')
+        val key = _state.value.deviceApiKey.trim()
+        settingsStore.setServerBaseUrl(url)
+        settingsStore.setDeviceApiKey(key)
+        val effective = settingsStore.uploadConstraints(uploadConstraints)
+        _state.update {
+            it.copy(
+                serverBaseUrl = effective.serverBaseUrl,
+                deviceApiKey = effective.deviceApiKey,
+                serverConfigured = effective.isServerConfigured,
+                statusMessage = if (effective.isServerConfigured) {
+                    "Сервер сохранён: ${effective.serverBaseUrl}"
+                } else {
+                    "Выгрузка выкл.: нужен URL и ключ устройства (как DEVICE_SHARED_KEY на VPS)."
+                },
+            )
+        }
+    }
+
     private fun enqueueUpload(sessionId: String) {
-        if (!uploadConstraints.isServerConfigured) {
-            Log.i(TAG, "Сервер не настроен — сетевая выгрузка не ставится, буфер сохранён")
+        val upload = settingsStore.uploadConstraints(uploadConstraints)
+        if (!upload.isServerConfigured) {
+            Log.i(TAG, "Сервер/ключ не настроены — сетевая выгрузка не ставится, буфер сохранён")
             return
         }
-        val networkType = if (uploadConstraints.requireWifiOnly) {
+        val networkType = if (upload.requireWifiOnly) {
             NetworkType.UNMETERED
         } else {
             NetworkType.CONNECTED
         }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(networkType)
-            .setRequiresCharging(uploadConstraints.requireCharging)
+            .setRequiresCharging(upload.requireCharging)
             .build()
 
         val request = OneTimeWorkRequestBuilder<SessionUploadWorker>()
             .setInputData(
                 workDataOf(
                     SessionUploadWorker.KEY_SESSION_ID to sessionId,
-                    SessionUploadWorker.KEY_DEVICE_TOKEN to deviceIdentity.hashedDeviceToken(),
-                    SessionUploadWorker.KEY_GZIP to uploadConstraints.gzip,
+                    SessionUploadWorker.KEY_DEVICE_TOKEN to upload.deviceApiKey,
+                    SessionUploadWorker.KEY_GZIP to upload.gzip,
                 ),
             )
             .setConstraints(constraints)
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
-                uploadConstraints.initialBackoffSeconds,
+                upload.initialBackoffSeconds,
                 TimeUnit.SECONDS,
             )
             .build()

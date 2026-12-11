@@ -181,6 +181,41 @@ fun SessionScreen(
                 )
             }
 
+            Text("Выгрузка на свой сервер", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (state.serverConfigured) {
+                    "Вкл · только на указанный адрес, любая сеть (бюджет mobile)."
+                } else {
+                    "Выкл, пока не заданы URL и ключ (как DEVICE_SHARED_KEY на VPS)."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(
+                value = state.serverBaseUrl,
+                onValueChange = viewModel::onServerBaseUrlChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                singleLine = true,
+                label = { Text("URL сервера") },
+                placeholder = { Text("http://115.186.9.41") },
+            )
+            OutlinedTextField(
+                value = state.deviceApiKey,
+                onValueChange = viewModel::onDeviceApiKeyChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                singleLine = true,
+                label = { Text("Ключ устройства") },
+            )
+            OutlinedButton(
+                onClick = viewModel::saveServerSettings,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Сохранить сервер")
+            }
+
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchQueryChange,
@@ -298,6 +333,14 @@ private fun DiagnosticsPanel(state: SessionUiState) {
                 DiagnosticsUiLogic.yesNo(state.voiceFrustrationEnabled) +
                 if (state.voiceFrustrationAvailable) "" else " (on-device н/д)",
             style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "сервер: ${
+                if (state.serverConfigured) state.serverBaseUrl.ifBlank { "задан" } else "выгрузка выкл"
+            }",
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             "статус сессии: ${

@@ -30,16 +30,21 @@ import ru.gauttama.appobserver.server.ai.TokenBudget
 import ru.gauttama.appobserver.server.db.DatabaseFactory
 import ru.gauttama.appobserver.server.ingress.EventQueue
 import ru.gauttama.appobserver.server.ingress.PostgresEventQueue
+import ru.gauttama.appobserver.server.plugins.configureBodySizeLimit
 import ru.gauttama.appobserver.server.routes.ForbiddenException
 import ru.gauttama.appobserver.server.routes.TooManyRequestsException
 import ru.gauttama.appobserver.server.routes.adminRoutes
 import ru.gauttama.appobserver.server.routes.analysisRoutes
 import ru.gauttama.appobserver.server.routes.configRoutes
+import ru.gauttama.appobserver.server.routes.healthRoutes
 import ru.gauttama.appobserver.server.routes.sessionRoutes
+import ru.gauttama.appobserver.server.security.DeviceAuth
 import ru.gauttama.appobserver.server.security.RateLimiter
+import ru.gauttama.appobserver.server.security.UnauthorizedException
 
 val EventQueueKey = AttributeKey<EventQueue>("EventQueue")
 val RateLimiterKey = AttributeKey<RateLimiter>("RateLimiter")
+val DeviceAuthKey = AttributeKey<DeviceAuth>("DeviceAuth")
 val AiToggleKey = AttributeKey<AiAnalysisToggle>("AiAnalysisToggle")
 val AnalysisServiceKey = AttributeKey<AnalysisService>("AnalysisService")
 val TokenBudgetKey = AttributeKey<TokenBudget>("TokenBudget")
@@ -57,6 +62,7 @@ fun Application.module(
     testing: Boolean = false,
     eventQueue: EventQueue = PostgresEventQueue(),
     rateLimiter: RateLimiter = RateLimiter(),
+    deviceAuth: DeviceAuth = DeviceAuth.fromEnv(testing = testing),
     aiToggle: AiAnalysisToggle = AiAnalysisToggle(),
     llmProvider: LlmProvider? = null,
     tokenBudget: TokenBudget = TokenBudget(),
@@ -74,6 +80,7 @@ fun Application.module(
             },
         )
     }
+    configureBodySizeLimit()
     install(StatusPages) {
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ErrorMessage(cause.message ?: "bad request"))
@@ -86,6 +93,9 @@ fun Application.module(
         }
         exception<ForbiddenException> { call, cause ->
             call.respond(HttpStatusCode.Forbidden, ErrorMessage(cause.message ?: "forbidden"))
+        }
+        exception<UnauthorizedException> { call, cause ->
+            call.respond(HttpStatusCode.Unauthorized, ErrorMessage(cause.message ?: "unauthorized"))
         }
         exception<Throwable> { call, cause ->
             call.application.environment.log.error("Unhandled error", cause)
@@ -116,9 +126,20 @@ fun Application.module(
 
     attributes.put(EventQueueKey, eventQueue)
     attributes.put(RateLimiterKey, rateLimiter)
+    attributes.put(DeviceAuthKey, deviceAuth)
     attributes.put(AiToggleKey, aiToggle)
     attributes.put(AnalysisServiceKey, analysisService)
     attributes.put(TokenBudgetKey, budget)
+
+    if (!testing) {
+        val shared = System.getenv("DEVICE_SHARED_KEY").orEmpty().isNotBlank()
+        val listed = System.getenv("DEVICE_ALLOWED_TOKENS").orEmpty().isNotBlank()
+        if (!shared && !listed) {
+            environment.log.error(
+                "DEVICE_SHARED_KEY / DEVICE_ALLOWED_TOKENS не заданы — все ingest-запросы будут отклонены (401)",
+            )
+        }
+    }
 
     DatabaseFactory.init(testing = testing)
 
@@ -128,6 +149,7 @@ fun Application.module(
     }
 
     routing {
+        healthRoutes()
         configRoutes()
         sessionRoutes()
         analysisRoutes()

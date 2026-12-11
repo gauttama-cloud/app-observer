@@ -1,0 +1,23 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN} {
+	encode gzip
+	reverse_proxy server:8080
+
+	request_body {
+		max_size {$MAX_BODY_BYTES}
+	}
+
+	header {
+		# Базовая hardening; приложение само отвечает JSON.
+		-Server
+		X-Content-Type-Options nosniff
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

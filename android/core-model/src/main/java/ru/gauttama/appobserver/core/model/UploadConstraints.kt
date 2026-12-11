@@ -6,13 +6,20 @@ package ru.gauttama.appobserver.core.model
  * По умолчанию — **любая сеть** (Wi‑Fi и мобильная), gzip, экспоненциальный backoff.
  * Wi‑Fi предпочтителен; на мобильной сети действует дневной бюджет трафика (МБ)
  * и увеличенный размер пачки (меньше частых запросов).
+ *
+ * Выгрузка включается только когда заданы и [serverBaseUrl], и [deviceApiKey].
  */
 data class UploadConstraints(
     /**
-     * Базовый URL сервера. Пустая строка = сервер не настроен:
-     * сетевая выгрузка пропускается, события остаются в локальном буфере.
+     * Базовый URL сервера (без завершающего `/`).
+     * Пустая строка = сервер не настроен: сетевая выгрузка пропускается.
      */
     val serverBaseUrl: String = "",
+    /**
+     * Ключ устройства / общий ingest-ключ (`X-Device-Token`).
+     * Должен совпадать с `DEVICE_SHARED_KEY` или входить в `DEVICE_ALLOWED_TOKENS` на сервере.
+     */
+    val deviceApiKey: String = "",
     /** Если true — только UNMETERED (Wi‑Fi). По умолчанию false = любая сеть. */
     val requireWifiOnly: Boolean = false,
     /** Разрешить выгрузку по мобильной сети (при requireWifiOnly=false). */
@@ -31,9 +38,9 @@ data class UploadConstraints(
     val maxBackoffSeconds: Long = 3_600,
     val maxAttempts: Int = 8,
 ) {
-    /** Сервер задан и выгрузка по сети разрешена. */
+    /** URL и ключ заданы — сетевая выгрузка разрешена. */
     val isServerConfigured: Boolean
-        get() = serverBaseUrl.isNotBlank()
+        get() = serverBaseUrl.isNotBlank() && deviceApiKey.isNotBlank()
 
     /** @deprecated используйте [requireWifiOnly] */
     val requireWifi: Boolean get() = requireWifiOnly
