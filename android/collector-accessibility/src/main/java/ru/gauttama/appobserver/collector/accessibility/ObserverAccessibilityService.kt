@@ -12,7 +12,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ru.gauttama.appobserver.core.model.EventClock
 import ru.gauttama.appobserver.core.model.EventSource
+import ru.gauttama.appobserver.core.model.EventTimeStamp
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.OperatorTap
 import ru.gauttama.appobserver.core.model.PackageAllowlistFilter
@@ -83,12 +85,12 @@ class ObserverAccessibilityService : AccessibilityService() {
             }
         }
 
-        val now = System.currentTimeMillis()
+        val stamp = EventClock.system().stamp()
         val source = event.source
         try {
             val tapAction = OperatorTap.actionKindForA11y(type)
             val tapEvent: ObserverEvent? = if (tapAction != null && packageName != null) {
-                buildTapEvent(sessionId, event, source, packageName, tapAction, now)
+                buildTapEvent(sessionId, event, source, packageName, tapAction, stamp)
             } else {
                 null
             }
@@ -96,10 +98,12 @@ class ObserverAccessibilityService : AccessibilityService() {
             val regularEvent = ObserverEvent(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
-                timestampMs = now,
+                timestampMs = stamp.wallClockUtcMs,
                 source = EventSource.TARGET_APP,
                 type = type,
                 payloadJson = regularPayload,
+                elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
+                operatorActionId = null,
             )
 
             scope.launch {
@@ -174,7 +178,7 @@ class ObserverAccessibilityService : AccessibilityService() {
         source: AccessibilityNodeInfo?,
         packageName: String,
         actionKind: String,
-        nowMs: Long,
+        stamp: EventTimeStamp,
     ): ObserverEvent {
         val boundsRect = Rect()
         val hasBounds = source != null && runCatching {
@@ -222,10 +226,13 @@ class ObserverAccessibilityService : AccessibilityService() {
         return ObserverEvent(
             id = UUID.randomUUID().toString(),
             sessionId = sessionId,
-            timestampMs = nowMs,
+            timestampMs = stamp.wallClockUtcMs,
             source = EventSource.OPERATOR,
             type = OperatorTap.EVENT_TYPE,
             payloadJson = payload,
+            elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
+            // Заполняется позже, когда OperatorBot передаст id действия.
+            operatorActionId = null,
         )
     }
 

@@ -11,6 +11,8 @@ import ru.gauttama.appobserver.core.model.ObserverEvent
     indices = [
         Index(value = ["sessionId"]),
         Index(value = ["timestampMs"]),
+        Index(value = ["sessionId", "seq"]),
+        Index(value = ["elapsedRealtimeNanos"]),
     ],
 )
 data class EventEntity(
@@ -20,6 +22,9 @@ data class EventEntity(
     val source: String,
     val type: String,
     val payloadJson: String,
+    val elapsedRealtimeNanos: Long = 0L,
+    val seq: Long = 0L,
+    val operatorActionId: String? = null,
 ) {
     fun toDomain(): ObserverEvent = ObserverEvent(
         id = id,
@@ -28,6 +33,9 @@ data class EventEntity(
         source = EventSource.valueOf(source),
         type = type,
         payloadJson = payloadJson,
+        elapsedRealtimeNanos = elapsedRealtimeNanos,
+        seq = seq,
+        operatorActionId = operatorActionId,
     )
 
     companion object {
@@ -38,6 +46,9 @@ data class EventEntity(
             source = event.source.name,
             type = event.type,
             payloadJson = event.payloadJson,
+            elapsedRealtimeNanos = event.elapsedRealtimeNanos,
+            seq = event.seq,
+            operatorActionId = event.operatorActionId,
         )
     }
 }

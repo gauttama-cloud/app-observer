@@ -7,6 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import ru.gauttama.appobserver.core.model.EventSource
+import ru.gauttama.appobserver.core.model.ObserverEvent
 
 class AccessibilitySessionBridgeTest {
 
@@ -104,5 +106,28 @@ class AccessibilitySessionBridgeTest {
         AccessibilitySessionBridge.clearSessionRuntime()
         assertNull(AccessibilitySessionBridge.activeSessionId)
         assertNull(AccessibilitySessionBridge.eventSink)
+    }
+
+    @Test
+    fun `assignSeqIfNeeded fills seq once and resetSessionCounters restarts`() {
+        AccessibilitySessionBridge.resetSessionCounters()
+        val base = ObserverEvent(
+            id = "e1",
+            sessionId = "s1",
+            timestampMs = 10L,
+            source = EventSource.TARGET_APP,
+            type = "view_clicked",
+            payloadJson = "{}",
+            elapsedRealtimeNanos = 100L,
+        )
+        val first = AccessibilitySessionBridge.assignSeqIfNeeded(base)
+        val second = AccessibilitySessionBridge.assignSeqIfNeeded(base)
+        val kept = AccessibilitySessionBridge.assignSeqIfNeeded(first.copy(id = "e3"))
+        assertEquals(1L, first.seq)
+        assertEquals(2L, second.seq)
+        assertEquals(1L, kept.seq)
+        AccessibilitySessionBridge.resetSessionCounters()
+        val again = AccessibilitySessionBridge.assignSeqIfNeeded(base)
+        assertEquals(1L, again.seq)
     }
 }

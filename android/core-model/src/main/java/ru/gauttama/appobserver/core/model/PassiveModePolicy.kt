@@ -14,6 +14,7 @@ object PassiveModePolicy {
         // Узкий запрет на performAction у AccessibilityNodeInfo / Service:
         ".performAction(",
         "performGlobalAction(",
+        "GLOBAL_ACTION_",
     )
 
     /**

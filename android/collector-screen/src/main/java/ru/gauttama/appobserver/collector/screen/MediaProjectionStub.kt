@@ -10,7 +10,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.ObserverEvent
-import java.util.UUID
 
 /**
  * Заглушка MediaProjection (opt-in, выключена по умолчанию).
@@ -57,10 +56,8 @@ class MediaProjectionStub(
         note = "MediaProjection stub остановлен",
     )
 
-    private fun systemEvent(sessionId: String, type: String, note: String) = ObserverEvent(
-        id = UUID.randomUUID().toString(),
+    private fun systemEvent(sessionId: String, type: String, note: String) = ObserverEvent.create(
         sessionId = sessionId,
-        timestampMs = System.currentTimeMillis(),
         source = EventSource.SYSTEM,
         type = type,
         payloadJson = buildJsonObject {

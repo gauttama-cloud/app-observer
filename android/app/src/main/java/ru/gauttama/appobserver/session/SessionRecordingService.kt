@@ -39,6 +39,7 @@ import ru.gauttama.appobserver.collector.accessibility.AccessibilitySessionBridg
 import ru.gauttama.appobserver.collector.accessibility.EventSink
 import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
 import ru.gauttama.appobserver.config.ObserverSettingsStore
+import ru.gauttama.appobserver.core.model.EventClock
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.EventThrottler
 import ru.gauttama.appobserver.core.model.LatencyInput
@@ -144,11 +145,14 @@ class SessionRecordingService : Service() {
         lastLatency.set(null)
 
         val sink = EventSink { event ->
+            val stamped = AccessibilitySessionBridge.assignSeqIfNeeded(
+                ensureEventTiming(event),
+            )
             // Latency видит события до throttle (иначе content_changed часто теряется).
-            handleLatencySignal(sessionId, event)
-            val fingerprint = "${event.type}|${event.payloadJson.hashCode()}"
-            if (!throttler.shouldAccept(event.type, fingerprint, event.timestampMs)) return@EventSink
-            repository.appendEvent(event)
+            handleLatencySignal(sessionId, stamped)
+            val fingerprint = "${stamped.type}|${stamped.payloadJson.hashCode()}"
+            if (!throttler.shouldAccept(stamped.type, fingerprint, stamped.timestampMs)) return@EventSink
+            repository.appendEvent(stamped)
         }
         AccessibilitySessionBridge.resetSessionCounters()
         AccessibilitySessionBridge.activeSessionId = sessionId
@@ -212,22 +216,22 @@ class SessionRecordingService : Service() {
                     ),
                 )
                 repository.appendEvent(
-                    ObserverEvent(
-                        id = UUID.randomUUID().toString(),
-                        sessionId = sessionId,
-                        timestampMs = System.currentTimeMillis(),
-                        source = EventSource.SYSTEM,
-                        type = "session_started",
-                        payloadJson = buildJsonObject {
-                            put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
-                            put("passwordMask", PasswordMasker.MASK)
-                            put("a11yConnected", AccessibilitySessionBridge.isEffectivelyConnected())
-                            put("allowlistApplied", appliedAgain)
-                            put("latencyThresholdMs", latencyConfig.thresholdMs)
-                            put("latencyHangTimeoutMs", latencyConfig.hangTimeoutMs)
-                            put("voiceFrustrationOptIn", consent.voiceFrustrationOptIn)
-                            put("voiceFrustrationAvailability", voiceAvail)
-                        }.toString(),
+                    AccessibilitySessionBridge.assignSeqIfNeeded(
+                        ObserverEvent.create(
+                            sessionId = sessionId,
+                            source = EventSource.SYSTEM,
+                            type = "session_started",
+                            payloadJson = buildJsonObject {
+                                put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
+                                put("passwordMask", PasswordMasker.MASK)
+                                put("a11yConnected", AccessibilitySessionBridge.isEffectivelyConnected())
+                                put("allowlistApplied", appliedAgain)
+                                put("latencyThresholdMs", latencyConfig.thresholdMs)
+                                put("latencyHangTimeoutMs", latencyConfig.hangTimeoutMs)
+                                put("voiceFrustrationOptIn", consent.voiceFrustrationOptIn)
+                                put("voiceFrustrationAvailability", voiceAvail)
+                            }.toString(),
+                        ),
                     ),
                 )
             } catch (t: Throwable) {
@@ -249,22 +253,27 @@ class SessionRecordingService : Service() {
         hangWatchJob = null
         latencyTracker.reset()
         lastLatency.set(null)
+        val stamp = EventClock.system().stamp()
+        val endedAt = stamp.wallClockUtcMs
+        val stoppedEvent = sessionId?.let { id ->
+            AccessibilitySessionBridge.assignSeqIfNeeded(
+                ObserverEvent(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = id,
+                    timestampMs = endedAt,
+                    source = EventSource.SYSTEM,
+                    type = "session_stopped",
+                    payloadJson = "{}",
+                    elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
+                ),
+            )
+        }
         AccessibilitySessionBridge.clearSessionRuntime()
 
         scope.launch {
             try {
-                val endedAt = System.currentTimeMillis()
-                if (sessionId != null) {
-                    repository.appendEvent(
-                        ObserverEvent(
-                            id = UUID.randomUUID().toString(),
-                            sessionId = sessionId,
-                            timestampMs = endedAt,
-                            source = EventSource.SYSTEM,
-                            type = "session_stopped",
-                            payloadJson = "{}",
-                        ),
-                    )
+                if (sessionId != null && stoppedEvent != null) {
+                    repository.appendEvent(stoppedEvent)
                     repository.stopSession(sessionId, endedAt)
                 }
                 // Любые остальные ACTIVE (force-stop / повторный Старт без Стоп).
@@ -324,10 +333,22 @@ class SessionRecordingService : Service() {
     }
 
     private suspend fun persistLatency(sessionId: String, observation: LatencyObservation) {
-        val event = LatencyEventFactory.latency(sessionId, observation)
+        val event = AccessibilitySessionBridge.assignSeqIfNeeded(
+            LatencyEventFactory.latency(sessionId, observation),
+        )
         lastLatency.set(LastLatency(event.id, event.timestampMs))
         repository.appendEvent(event)
         AccessibilitySessionBridge.recordEvent(LatencyEventFactory.TYPE_LATENCY)
+    }
+
+    /** Дописывает elapsedRealtimeNanos, если событие создано без штампа. */
+    private fun ensureEventTiming(event: ObserverEvent): ObserverEvent {
+        if (event.elapsedRealtimeNanos > 0L) return event
+        val stamp = EventClock.system().stamp()
+        return event.copy(
+            timestampMs = if (event.timestampMs > 0L) event.timestampMs else stamp.wallClockUtcMs,
+            elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
+        )
     }
 
     private fun toLatencyInput(event: ObserverEvent): LatencyInput? {
@@ -383,11 +404,15 @@ class SessionRecordingService : Service() {
                 voiceFrustrationMonitor.start { detectedAtMs ->
                     scope.launch {
                         val nearest = lastLatency.get()
-                        val event = LatencyEventFactory.voiceFrustration(
-                            sessionId = sessionId,
-                            detectedAtMs = detectedAtMs,
-                            nearestLatencyEventId = nearest?.eventId,
-                            nearestLatencyAtMs = nearest?.atMs,
+                        val event = AccessibilitySessionBridge.assignSeqIfNeeded(
+                            ensureEventTiming(
+                                LatencyEventFactory.voiceFrustration(
+                                    sessionId = sessionId,
+                                    detectedAtMs = detectedAtMs,
+                                    nearestLatencyEventId = nearest?.eventId,
+                                    nearestLatencyAtMs = nearest?.atMs,
+                                ),
+                            ),
                         )
                         repository.appendEvent(event)
                         AccessibilitySessionBridge.recordEvent(
