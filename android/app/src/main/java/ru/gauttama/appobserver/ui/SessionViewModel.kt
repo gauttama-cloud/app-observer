@@ -30,6 +30,7 @@ import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
 import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.core.model.AppListOrdering
+import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
@@ -86,6 +87,15 @@ data class SessionUiState(
                 .sorted()
                 .joinToString(", ")
         }
+
+    /** Доступность Старт/Стоп + текст причины, если Старт заблокирован. */
+    val controls: SessionControlsLogic.Controls
+        get() = SessionControlsLogic.compute(
+            consentGranted = consentGranted,
+            isRecording = isRecording,
+            allowlistEmpty = allowlist.isEmpty(),
+            accessibilityEnabled = accessibilityEnabled,
+        )
 }
 
 @HiltViewModel
@@ -261,17 +271,19 @@ class SessionViewModel @Inject constructor(
     }
 
     fun startSession() {
-        if (!_state.value.consentGranted) {
-            _state.update { it.copy(statusMessage = "Сначала дайте согласие") }
-            return
-        }
-        val allowlist = _state.value.allowlist
-        if (allowlist.isEmpty()) {
+        refreshServiceStatuses()
+        val snapshot = _state.value
+        val controls = snapshot.controls
+        if (!controls.startEnabled) {
             _state.update {
-                it.copy(statusMessage = "Ничего не выбрано — отметьте приложения в списке ниже")
+                it.copy(
+                    statusMessage = controls.startHintMessage
+                        ?: "Старт недоступен — проверьте allowlist и Accessibility",
+                )
             }
             return
         }
+        val allowlist = snapshot.allowlist
         val sessionId = UUID.randomUUID().toString()
         SessionRecordingService.start(context, sessionId, allowlist.toList())
         _state.update {

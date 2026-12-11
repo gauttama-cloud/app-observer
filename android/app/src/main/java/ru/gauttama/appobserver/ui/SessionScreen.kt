@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -32,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -40,12 +43,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import ru.gauttama.appobserver.apps.LaunchableApp
+import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.device.DevicePowerHints
 
 /**
  * Главный экран: список установленных приложений — основной контент.
  * Статус службы и старт сессии — компактная шапка.
+ *
+ * «Старт» disabled без allowlist / Accessibility — с явной причиной под кнопкой
+ * (на debug.9/.16 выглядел «мёртвым» без объяснения).
  */
 @Composable
 fun SessionScreen(
@@ -53,6 +61,8 @@ fun SessionScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -80,6 +90,12 @@ fun SessionScreen(
                 },
                 onStop = viewModel::stopSession,
                 onAccessibility = { DevicePowerHints.openAccessibilitySettings(context) },
+                onFocusAppList = {
+                    scope.launch {
+                        // 0 = первая строка списка приложений в LazyColumn ниже шапки
+                        listState.animateScrollToItem(0)
+                    }
+                },
                 onExport = {
                     viewModel.exportSessionAsync { intent ->
                         if (intent != null) context.startActivity(intent)
@@ -89,16 +105,6 @@ fun SessionScreen(
                 onBattery = { DevicePowerHints.openBatteryOptimizationSettings(context) },
                 onRevoke = viewModel::revokeConsentAndDelete,
             )
-
-            if (state.allowlist.isEmpty()) {
-                Text(
-                    text = "Ничего не выбрано — события не собираются. " +
-                        "Включите переключатели у приложений, которые нужно наблюдать.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
 
             OutlinedTextField(
                 value = state.searchQuery,
@@ -125,6 +131,7 @@ fun SessionScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 } else {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
@@ -153,11 +160,13 @@ private fun CompactSessionHeader(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onAccessibility: () -> Unit,
+    onFocusAppList: () -> Unit,
     onExport: () -> Unit,
     onAppDetails: () -> Unit,
     onBattery: () -> Unit,
     onRevoke: () -> Unit,
 ) {
+    val controls = state.controls
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -207,11 +216,11 @@ private fun CompactSessionHeader(
         ) {
             Button(
                 onClick = onStart,
-                enabled = state.consentGranted && !state.isRecording && state.allowlist.isNotEmpty(),
+                enabled = controls.startEnabled,
             ) { Text("Старт") }
             Button(
                 onClick = onStop,
-                enabled = state.isRecording,
+                enabled = controls.stopEnabled,
             ) { Text("Стоп") }
             TextButton(onClick = onAccessibility) { Text("A11y") }
             TextButton(
@@ -219,6 +228,36 @@ private fun CompactSessionHeader(
                 enabled = state.sessionId != null,
             ) { Text("Экспорт") }
         }
+
+        // Явная причина, почему Старт/Стоп неактивны (не «мёртвые» кнопки без текста).
+        controls.startHintMessage?.let { hint ->
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            when (controls.startHintAction) {
+                SessionControlsLogic.StartHintAction.OPEN_ACCESSIBILITY -> {
+                    OutlinedButton(
+                        onClick = onAccessibility,
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        Text(controls.startHintActionLabel ?: "Спец. возможности")
+                    }
+                }
+                SessionControlsLogic.StartHintAction.FOCUS_APP_LIST -> {
+                    OutlinedButton(
+                        onClick = onFocusAppList,
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        Text(controls.startHintActionLabel ?: "К списку приложений")
+                    }
+                }
+                SessionControlsLogic.StartHintAction.NONE -> Unit
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onAppDetails) { Text("Ограничения") }
             TextButton(onClick = onBattery) { Text("Батарея") }
