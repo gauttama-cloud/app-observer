@@ -13,6 +13,9 @@ package ru.gauttama.appobserver.core.model
  * Для кириллицы: `(?iu)` = CASE_INSENSITIVE + UNICODE_CASE (строчная `u`, не `U`).
  * Границы слов — через `\p{L}` / lookahead, не `\b` (ASCII-only без UNICODE_CHARACTER_CLASS).
  * Lookbehind только фиксированной длины (`(?<!\d)`).
+ *
+ * Email: кроме классического `a@b.c` ловим OCR/калькуляторные варианты
+ * (`user@test,com`, пробелы вокруг `@`, `user@examplecom`) и частичный набор.
  */
 object PiiMasker {
     const val REDACTED = "[REDACTED]"
@@ -22,9 +25,41 @@ object PiiMasker {
     /** Lookahead «конец слова» без (?U)/\b. */
     private const val WORD_END = """(?=[^\p{L}]|$)"""
 
+    /**
+     * Классический и «грязный» email:
+     * - `user@example.com`
+     * - `user @ example.com` / `user@ example.com`
+     * - `user@example,com` / `user@example;com` (точка → запятая/др. в OCR)
+     * - `user@examplecom` (склеенный TLD без разделителя, частые зоны)
+     */
     private val emailRegex = Regex(
-        """[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""",
+        """(?i)[A-Za-z0-9._%+\-]{1,64}\s*@\s*(?:""" +
+            // domain.label(.|,|;|:|·|space)tld
+            """[A-Za-z0-9][A-Za-z0-9\-_]{0,62}(?:\s*[.,;:·]\s*[A-Za-z0-9][A-Za-z0-9\-_]{0,62})+""" +
+            """|""" +
+            // glued domain+tld without separator (examplecom)
+            """[A-Za-z0-9][A-Za-z0-9\-_]{0,48}(?:com|org|net|ru|io|co|me|info|biz|edu|gov|uk|de|fr|es|it|nl|pl|ua|by|kz|xyz|app|dev)""" +
+            """)""",
     )
+
+    /**
+     * Частичный/набираемый email (view_text_changed посимвольно):
+     * `u@`, `user@`, `user@e`, `user@ex`, `@ex.com` и т.п.
+     * Срабатывает после [emailRegex], чтобы не дублировать.
+     */
+    private val emailPartialRegex = Regex(
+        """(?i)(?:""" +
+            // local@… (домен может быть ещё коротким)
+            """[A-Za-z0-9._%+\-]{1,64}\s*@\s*[A-Za-z0-9._%+\-,;:·]*[A-Za-z0-9]""" +
+            """|""" +
+            // local@ в конце (только что нажали @)
+            """[A-Za-z0-9._%+\-]{1,64}\s*@""" +
+            """|""" +
+            // @domain…
+            """@\s*[A-Za-z0-9][A-Za-z0-9._%+\-,;:·]{0,253}""" +
+            """)""",
+    )
+
     private val urlWithQueryRegex = Regex(
         """https?://\S+\?\S+""",
         RegexOption.IGNORE_CASE,
@@ -56,6 +91,7 @@ object PiiMasker {
      */
     fun patternSourcesForCompatCheck(): List<String> = listOf(
         emailRegex.pattern,
+        emailPartialRegex.pattern,
         urlWithQueryRegex.pattern,
         cardRegex.pattern,
         phoneRegex.pattern,
@@ -70,6 +106,7 @@ object PiiMasker {
         if (text.isNullOrEmpty()) return text
         var result = text
         result = emailRegex.replace(result, REDACTED)
+        result = emailPartialRegex.replace(result, REDACTED)
         result = urlWithQueryRegex.replace(result) { match -> maskUrlQuery(match.value) }
         result = passwordAssignmentRegex.replace(result) { match ->
             "${match.groupValues[1]}=$REDACTED"
