@@ -29,6 +29,8 @@ import ru.gauttama.appobserver.apps.LaunchableApp
 import ru.gauttama.appobserver.collector.accessibility.AccessibilitySessionBridge
 import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
+import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
+import ru.gauttama.appobserver.config.ObserverSettingsStore
 import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.core.model.AppListOrdering
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
@@ -59,7 +61,10 @@ data class SessionUiState(
     val consentGranted: Boolean = false,
     val screenCaptureEnabled: Boolean = false,
     val voiceEnabled: Boolean = false,
+    val voiceFrustrationEnabled: Boolean = false,
+    val voiceFrustrationAvailable: Boolean = false,
     val aiAnalysisOptIn: Boolean = false,
+    val latencyThresholdMs: Long = 1_000L,
     val showConsent: Boolean = true,
     val serverConfigured: Boolean = false,
     val batteryOptimizationsIgnored: Boolean = true,
@@ -120,8 +125,10 @@ class SessionViewModel @Inject constructor(
     private val allowlistRepository: AllowlistRepository,
     private val appsCatalog: InstalledAppsCatalog,
     private val voiceCollector: VoiceCommentCollector,
+    private val voiceFrustrationMonitor: VoiceFrustrationMonitor,
     private val mediaProjectionStub: MediaProjectionStub,
     private val consentStore: ConsentStore,
+    private val settingsStore: ObserverSettingsStore,
     private val deviceIdentity: DeviceIdentity,
     private val uploadConstraints: UploadConstraints,
     private val remoteConfigClient: RemoteConfigClient,
@@ -135,6 +142,9 @@ class SessionViewModel @Inject constructor(
             accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
             notificationsGranted = SessionRecordingService.canPostNotifications(context),
             serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
+            voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
+                VoiceFrustrationMonitor.Availability.READY,
+            latencyThresholdMs = settingsStore.latencyThresholdMs(),
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -232,7 +242,11 @@ class SessionViewModel @Inject constructor(
                 consentGranted = granted,
                 screenCaptureEnabled = consent.screenCaptureOptIn,
                 voiceEnabled = consent.voiceOptIn,
+                voiceFrustrationEnabled = consent.voiceFrustrationOptIn,
+                voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
+                    VoiceFrustrationMonitor.Availability.READY,
                 aiAnalysisOptIn = consent.aiAnalysisOptIn,
+                latencyThresholdMs = settingsStore.latencyThresholdMs(),
                 showConsent = !granted,
                 statusMessage = statusFor(
                     granted,
@@ -267,10 +281,46 @@ class SessionViewModel @Inject constructor(
         _state.update { it.copy(aiAnalysisOptIn = enabled) }
     }
 
+    /**
+     * Тумблер on-device voice_frustration. По умолчанию выкл.
+     * Включение требует RECORD_AUDIO (запрашивает UI); без on-device API не активируется.
+     */
+    fun setVoiceFrustrationOptIn(enabled: Boolean) {
+        if (enabled) {
+            if (voiceFrustrationMonitor.availability() != VoiceFrustrationMonitor.Availability.READY) {
+                consentStore.setVoiceFrustrationOptIn(false)
+                _state.update {
+                    it.copy(
+                        voiceFrustrationEnabled = false,
+                        voiceFrustrationAvailable = false,
+                        statusMessage = "Голосовой триггер недоступен: нет on-device SpeechRecognizer " +
+                            "(облако не используется).",
+                    )
+                }
+                return
+            }
+        }
+        consentStore.setVoiceFrustrationOptIn(enabled)
+        _state.update {
+            it.copy(
+                voiceFrustrationEnabled = enabled,
+                voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
+                    VoiceFrustrationMonitor.Availability.READY,
+                statusMessage = if (enabled) {
+                    "Голосовой триггер вкл (on-device). Текст/звук не сохраняются. " +
+                        "Перезапустите сессию, чтобы применить."
+                } else {
+                    "Голосовой триггер выкл."
+                },
+            )
+        }
+    }
+
     fun grantConsentForSkeleton() {
         consentStore.grantJournalConsent()
         consentStore.setScreenCaptureOptIn(false)
         consentStore.setVoiceOptIn(false)
+        consentStore.setVoiceFrustrationOptIn(false)
         refreshConsent()
         refreshServiceStatuses()
         _state.update { it.copy(showConsent = false) }
@@ -301,6 +351,9 @@ class SessionViewModel @Inject constructor(
                     accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
                     notificationsGranted = SessionRecordingService.canPostNotifications(context),
                     serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
+                    voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
+                        VoiceFrustrationMonitor.Availability.READY,
+                    latencyThresholdMs = settingsStore.latencyThresholdMs(),
                     statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }

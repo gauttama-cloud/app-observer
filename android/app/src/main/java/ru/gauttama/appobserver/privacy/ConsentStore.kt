@@ -21,6 +21,7 @@ class ConsentStore @Inject constructor(
         consentGrantedAtMs = prefs.getLong(KEY_GRANTED_AT, -1L).takeIf { it > 0 },
         screenCaptureOptIn = prefs.getBoolean(KEY_SCREEN, false),
         voiceOptIn = prefs.getBoolean(KEY_VOICE, false),
+        voiceFrustrationOptIn = prefs.getBoolean(KEY_VOICE_FRUSTRATION, false),
         aiAnalysisOptIn = prefs.getBoolean(KEY_AI_ANALYSIS, false),
         privacyPolicyVersion = prefs.getString(KEY_POLICY, ConsentState().privacyPolicyVersion)
             ?: ConsentState().privacyPolicyVersion,
@@ -42,6 +43,10 @@ class ConsentStore @Inject constructor(
         prefs.edit().putBoolean(KEY_VOICE, enabled).apply()
     }
 
+    fun setVoiceFrustrationOptIn(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VOICE_FRUSTRATION, enabled).apply()
+    }
+
     fun setAiAnalysisOptIn(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AI_ANALYSIS, enabled).apply()
     }
@@ -56,6 +61,7 @@ class ConsentStore @Inject constructor(
         private const val KEY_GRANTED_AT = "granted_at"
         private const val KEY_SCREEN = "screen_opt_in"
         private const val KEY_VOICE = "voice_opt_in"
+        private const val KEY_VOICE_FRUSTRATION = "voice_frustration_opt_in"
         private const val KEY_AI_ANALYSIS = "ai_analysis_opt_in"
         private const val KEY_POLICY = "policy_version"
     }

@@ -18,19 +18,32 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.MainActivity
 import ru.gauttama.appobserver.R
 import ru.gauttama.appobserver.collector.accessibility.AccessibilitySessionBridge
 import ru.gauttama.appobserver.collector.accessibility.EventSink
+import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
+import ru.gauttama.appobserver.config.ObserverSettingsStore
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.EventThrottler
+import ru.gauttama.appobserver.core.model.LatencyInput
+import ru.gauttama.appobserver.core.model.LatencyObservation
+import ru.gauttama.appobserver.core.model.LatencyTracker
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.PasswordMasker
 import ru.gauttama.appobserver.core.model.SessionInfo
@@ -40,6 +53,7 @@ import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.device.AccessibilityStatus
 import ru.gauttama.appobserver.privacy.ConsentStore
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 /**
@@ -61,8 +75,23 @@ class SessionRecordingService : Service() {
     @Inject
     lateinit var consentStore: ConsentStore
 
+    @Inject
+    lateinit var settingsStore: ObserverSettingsStore
+
+    @Inject
+    lateinit var voiceFrustrationMonitor: VoiceFrustrationMonitor
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val throttler = EventThrottler()
+    private val latencyTracker = LatencyTracker()
+    private val payloadJson = Json { ignoreUnknownKeys = true }
+    private val lastLatency = AtomicReference<LastLatency?>(null)
+    private var hangWatchJob: Job? = null
+
+    private data class LastLatency(
+        val eventId: String,
+        val atMs: Long,
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -109,7 +138,14 @@ class SessionRecordingService : Service() {
             return
         }
 
+        val latencyConfig = settingsStore.latencyConfig()
+        latencyTracker.updateConfig(latencyConfig)
+        latencyTracker.reset()
+        lastLatency.set(null)
+
         val sink = EventSink { event ->
+            // Latency видит события до throttle (иначе content_changed часто теряется).
+            handleLatencySignal(sessionId, event)
             val fingerprint = "${event.type}|${event.payloadJson.hashCode()}"
             if (!throttler.shouldAccept(event.type, fingerprint, event.timestampMs)) return@EventSink
             repository.appendEvent(event)
@@ -142,6 +178,9 @@ class SessionRecordingService : Service() {
             AccessibilitySessionBridge.clearError()
         }
 
+        startHangWatcher(sessionId)
+        maybeStartVoiceFrustration(sessionId)
+
         scope.launch {
             try {
                 // Закрыть зависшие ACTIVE до записи новой сессии.
@@ -150,6 +189,8 @@ class SessionRecordingService : Service() {
                 val appliedAgain = AccessibilitySessionBridge.publishAllowlist(packages)
                 if (packages.isEmpty()) {
                     AccessibilitySessionBridge.recordError("fgs: пустой allowlist при старте")
+                    stopVoiceFrustration()
+                    hangWatchJob?.cancel()
                     AccessibilitySessionBridge.clearSessionRuntime()
                     stopSelf()
                     return@launch
@@ -160,6 +201,7 @@ class SessionRecordingService : Service() {
                     )
                 }
                 val consent = consentStore.read()
+                val voiceAvail = voiceFrustrationMonitor.availability().name
                 repository.upsertSession(
                     SessionInfo(
                         id = sessionId,
@@ -181,6 +223,10 @@ class SessionRecordingService : Service() {
                             put("passwordMask", PasswordMasker.MASK)
                             put("a11yConnected", AccessibilitySessionBridge.isEffectivelyConnected())
                             put("allowlistApplied", appliedAgain)
+                            put("latencyThresholdMs", latencyConfig.thresholdMs)
+                            put("latencyHangTimeoutMs", latencyConfig.hangTimeoutMs)
+                            put("voiceFrustrationOptIn", consent.voiceFrustrationOptIn)
+                            put("voiceFrustrationAvailability", voiceAvail)
                         }.toString(),
                     ),
                 )
@@ -188,6 +234,8 @@ class SessionRecordingService : Service() {
                 AccessibilitySessionBridge.recordError(
                     "fgs.session: ${t.javaClass.simpleName}: ${t.message}",
                 )
+                stopVoiceFrustration()
+                hangWatchJob?.cancel()
                 AccessibilitySessionBridge.clearSessionRuntime()
                 stopSelf()
             }
@@ -196,6 +244,11 @@ class SessionRecordingService : Service() {
 
     private fun stopSession() {
         val sessionId = AccessibilitySessionBridge.activeSessionId
+        stopVoiceFrustration()
+        hangWatchJob?.cancel()
+        hangWatchJob = null
+        latencyTracker.reset()
+        lastLatency.set(null)
         AccessibilitySessionBridge.clearSessionRuntime()
 
         scope.launch {
@@ -232,6 +285,8 @@ class SessionRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        stopVoiceFrustration()
+        hangWatchJob?.cancel()
         // На случай kill FGS без ACTION_STOP — закрыть ACTIVE синхронно (короткий Room UPDATE).
         val sessionId = AccessibilitySessionBridge.activeSessionId
         AccessibilitySessionBridge.clearSessionRuntime()
@@ -248,6 +303,94 @@ class SessionRecordingService : Service() {
         }
         scope.cancel()
         super.onDestroy()
+    }
+
+    private suspend fun handleLatencySignal(sessionId: String, event: ObserverEvent) {
+        if (event.source != EventSource.TARGET_APP) return
+        if (event.type !in LatencyTracker.ACTION_TYPES &&
+            event.type !in LatencyTracker.RESPONSE_TYPES
+        ) {
+            return
+        }
+        val input = toLatencyInput(event) ?: return
+        val observation = latencyTracker.onEvent(input) ?: return
+        persistLatency(sessionId, observation)
+    }
+
+    private suspend fun persistLatency(sessionId: String, observation: LatencyObservation) {
+        val event = LatencyEventFactory.latency(sessionId, observation)
+        lastLatency.set(LastLatency(event.id, event.timestampMs))
+        repository.appendEvent(event)
+        AccessibilitySessionBridge.recordEvent(LatencyEventFactory.TYPE_LATENCY)
+    }
+
+    private fun toLatencyInput(event: ObserverEvent): LatencyInput? {
+        val obj = runCatching {
+            payloadJson.parseToJsonElement(event.payloadJson).jsonObject
+        }.getOrNull() ?: return null
+        return LatencyInput(
+            type = event.type,
+            packageName = obj.stringProp("packageName"),
+            className = obj.stringProp("className"),
+            timestampMs = event.timestampMs,
+        )
+    }
+
+    private fun JsonObject.stringProp(key: String): String? =
+        this[key]?.jsonPrimitive?.contentOrNull
+
+    private fun startHangWatcher(sessionId: String) {
+        hangWatchJob?.cancel()
+        hangWatchJob = scope.launch {
+            while (isActive) {
+                delay(500L)
+                val hung = latencyTracker.onTick(System.currentTimeMillis()) ?: continue
+                persistLatency(sessionId, hung)
+            }
+        }
+    }
+
+    private fun maybeStartVoiceFrustration(sessionId: String) {
+        val consent = consentStore.read()
+        if (!consent.voiceFrustrationOptIn) return
+        val micGranted = ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!micGranted) {
+            AccessibilitySessionBridge.recordError(
+                "voice_frustration: нет RECORD_AUDIO — включите тумблер и разрешите микрофон",
+            )
+            return
+        }
+        when (voiceFrustrationMonitor.availability()) {
+            VoiceFrustrationMonitor.Availability.UNSUPPORTED -> {
+                AccessibilitySessionBridge.recordError(
+                    "voice_frustration: on-device SpeechRecognizer недоступен (облако не используется)",
+                )
+            }
+            VoiceFrustrationMonitor.Availability.READY -> {
+                voiceFrustrationMonitor.start { detectedAtMs ->
+                    scope.launch {
+                        val nearest = lastLatency.get()
+                        val event = LatencyEventFactory.voiceFrustration(
+                            sessionId = sessionId,
+                            detectedAtMs = detectedAtMs,
+                            nearestLatencyEventId = nearest?.eventId,
+                            nearestLatencyAtMs = nearest?.atMs,
+                        )
+                        repository.appendEvent(event)
+                        AccessibilitySessionBridge.recordEvent(
+                            LatencyEventFactory.TYPE_VOICE_FRUSTRATION,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopVoiceFrustration() {
+        runCatching { voiceFrustrationMonitor.stop() }
     }
 
     private fun ensureChannel() {

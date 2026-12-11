@@ -15,11 +15,28 @@ class EventRepository(
     /**
      * Единственная точка записи события: маскирование **до** Room
      * (приоритет выше throttle/выгрузки на вызывающей стороне тоже соблюдается).
+     *
+     * Структурные типы (`latency`, `voice_frustration`, маркеры сессии) не содержат
+     * свободного текста пользователя — полный [PiiMasker.maskText] по JSON уничтожил бы
+     * числовые поля (`latencyMs`). Для них payload пишется как есть.
      */
     suspend fun appendEvent(event: ObserverEvent) {
-        val sanitized = event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+        val sanitized = if (event.type in STRUCTURAL_TYPES) {
+            event
+        } else {
+            event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+        }
         eventDao.insert(EventEntity.fromDomain(sanitized))
         enforceBudgets()
+    }
+
+    companion object {
+        private val STRUCTURAL_TYPES = setOf(
+            "latency",
+            "voice_frustration",
+            "session_started",
+            "session_stopped",
+        )
     }
 
     fun observeEvents(sessionId: String): Flow<List<ObserverEvent>> =
