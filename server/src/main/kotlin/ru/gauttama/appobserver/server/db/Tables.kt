@@ -26,11 +26,19 @@ object EventsTable : Table("events") {
     val eventSource = varchar("source", 32)
     val type = varchar("type", 128)
     val payloadJson = text("payload_json")
+    /** Монотонные наносекунды с устройства (elapsedRealtimeNanos). */
+    val elapsedRealtimeNanos = long("elapsed_realtime_nanos").default(0L)
+    /** Порядковый номер в сессии. */
+    val seq = long("seq").default(0L)
+    /** Корреляционный id действия OperatorBot. */
+    val operatorActionId = varchar("operator_action_id", 128).nullable()
 
     override val primaryKey = PrimaryKey(id)
 
     init {
         index(false, sessionId)
         index(false, timestampMs)
+        index(false, sessionId, seq)
+        index(false, elapsedRealtimeNanos)
     }
 }

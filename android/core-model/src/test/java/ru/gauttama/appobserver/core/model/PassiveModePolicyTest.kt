@@ -13,11 +13,14 @@ class PassiveModePolicyTest {
             fun evil(node: Any) {
                 node.performAction(16)
                 dispatchGesture(null, null, null)
+                performGlobalAction(GLOBAL_ACTION_BACK)
             }
         """.trimIndent()
         val hits = PassiveModePolicy.findForbiddenTokens(bad)
         assertTrue(hits.contains(".performAction("))
         assertTrue(hits.contains("dispatchGesture("))
+        assertTrue(hits.contains("performGlobalAction("))
+        assertTrue(hits.contains("GLOBAL_ACTION_"))
     }
 
     @Test

@@ -2,6 +2,7 @@ package ru.gauttama.appobserver.session
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ru.gauttama.appobserver.core.model.EventClock
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.LatencyObservation
 import ru.gauttama.appobserver.core.model.ObserverEvent
@@ -10,7 +11,11 @@ import java.util.UUID
 /** Сборка событий latency / voice_frustration без сырого текста. */
 object LatencyEventFactory {
 
-    fun latency(sessionId: String, observation: LatencyObservation): ObserverEvent {
+    fun latency(
+        sessionId: String,
+        observation: LatencyObservation,
+        clock: EventClock = EventClock.system(),
+    ): ObserverEvent {
         val id = UUID.randomUUID().toString()
         val payload = buildJsonObject {
             put("latencyMs", observation.latencyMs)
@@ -24,6 +29,7 @@ object LatencyEventFactory {
                 put("relatedTapEventId", observation.relatedActionEventId)
             }
         }.toString()
+        val stamp = clock.stamp()
         return ObserverEvent(
             id = id,
             sessionId = sessionId,
@@ -31,6 +37,7 @@ object LatencyEventFactory {
             source = EventSource.SYSTEM,
             type = TYPE_LATENCY,
             payloadJson = payload,
+            elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
         )
     }
 
@@ -39,6 +46,7 @@ object LatencyEventFactory {
         detectedAtMs: Long,
         nearestLatencyEventId: String?,
         nearestLatencyAtMs: Long?,
+        clock: EventClock = EventClock.system(),
     ): ObserverEvent {
         val payload = buildJsonObject {
             if (nearestLatencyEventId != null) {
@@ -51,6 +59,7 @@ object LatencyEventFactory {
                 )
             }
         }.toString()
+        val stamp = clock.stamp()
         return ObserverEvent(
             id = UUID.randomUUID().toString(),
             sessionId = sessionId,
@@ -58,6 +67,7 @@ object LatencyEventFactory {
             source = EventSource.VOICE,
             type = TYPE_VOICE_FRUSTRATION,
             payloadJson = payload,
+            elapsedRealtimeNanos = stamp.elapsedRealtimeNanos,
         )
     }
 

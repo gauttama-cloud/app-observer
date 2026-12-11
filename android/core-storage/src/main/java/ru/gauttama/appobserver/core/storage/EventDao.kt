@@ -14,10 +14,24 @@ interface EventDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(events: List<EventEntity>)
 
-    @Query("SELECT * FROM events WHERE sessionId = :sessionId ORDER BY timestampMs ASC")
+    @Query(
+        """
+        SELECT * FROM events WHERE sessionId = :sessionId
+        ORDER BY CASE WHEN seq > 0 THEN seq ELSE 9223372036854775807 END ASC,
+                 elapsedRealtimeNanos ASC,
+                 timestampMs ASC
+        """,
+    )
     fun observeBySession(sessionId: String): Flow<List<EventEntity>>
 
-    @Query("SELECT * FROM events WHERE sessionId = :sessionId ORDER BY timestampMs ASC")
+    @Query(
+        """
+        SELECT * FROM events WHERE sessionId = :sessionId
+        ORDER BY CASE WHEN seq > 0 THEN seq ELSE 9223372036854775807 END ASC,
+                 elapsedRealtimeNanos ASC,
+                 timestampMs ASC
+        """,
+    )
     suspend fun listBySession(sessionId: String): List<EventEntity>
 
     @Query("SELECT COUNT(*) FROM events WHERE sessionId = :sessionId")

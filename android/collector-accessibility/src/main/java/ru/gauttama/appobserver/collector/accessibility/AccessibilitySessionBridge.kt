@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import ru.gauttama.appobserver.core.model.A11yConnectionStatus
+import ru.gauttama.appobserver.core.model.ObserverEvent
+import ru.gauttama.appobserver.core.model.SessionEventSequencer
 
 /**
  * Мост между UI/foreground-сервисом и [ObserverAccessibilityService].
@@ -22,6 +24,9 @@ object AccessibilitySessionBridge {
 
     @Volatile
     var eventSink: EventSink? = null
+
+    /** Порядковый номер событий текущей сессии (для синхронизации с OperatorBot). */
+    val eventSequencer = SessionEventSequencer()
 
     /** Callback для применения packageNames в живом AccessibilityService. */
     @Volatile
@@ -161,6 +166,7 @@ object AccessibilitySessionBridge {
 
     /** Сброс счётчиков при новой сессии (bind/heartbeat сохраняем). */
     fun resetSessionCounters() {
+        eventSequencer.reset()
         _diagnostics.update {
             it.copy(
                 eventsEmitted = 0,
@@ -179,7 +185,15 @@ object AccessibilitySessionBridge {
         activeSessionId = null
         eventSink = null
         lastScreenClass = null
+        // seq не сбрасываем здесь: session_stopped ещё пишет в Room после clear.
     }
+
+    /**
+     * Проставляет [ObserverEvent.seq], если ещё не задан.
+     * Временные метки и [ObserverEvent.operatorActionId] не трогает.
+     */
+    fun assignSeqIfNeeded(event: ObserverEvent): ObserverEvent =
+        if (event.seq > 0L) event else event.copy(seq = eventSequencer.next())
 
     fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean =
         _diagnostics.value.isEffectivelyConnected(nowMs)

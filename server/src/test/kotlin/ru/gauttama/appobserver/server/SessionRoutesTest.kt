@@ -50,6 +50,9 @@ class SessionRoutesTest {
                   "id": "evt-1",
                   "sessionId": "sess-1",
                   "timestampMs": 1700000000100,
+                  "elapsedRealtimeNanos": 123456789,
+                  "seq": 1,
+                  "operatorActionId": null,
                   "source": "TARGET_APP",
                   "type": "view_clicked",
                   "payloadJson": "{\"text\":\"ok\"}"
@@ -74,6 +77,15 @@ class SessionRoutesTest {
         }
         assertEquals(HttpStatusCode.OK, second.status)
         assertTrue(second.bodyAsText().contains("duplicate"))
+
+        val detail = client.get("/sessions/sess-1") {
+            header("X-Device-Token", "dev-token-abc")
+        }
+        assertEquals(HttpStatusCode.OK, detail.status)
+        val detailBody = detail.bodyAsText()
+        assertTrue(detailBody.contains("elapsedRealtimeNanos"))
+        assertTrue(detailBody.contains("123456789"))
+        assertTrue(detailBody.contains("\"seq\":1") || detailBody.contains("\"seq\": 1"))
 
         val listResponse = client.get("/sessions") {
             header("X-Device-Token", "dev-token-abc")

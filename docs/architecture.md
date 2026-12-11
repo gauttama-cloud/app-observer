@@ -58,7 +58,10 @@ docs/
 |------|-----|----------|
 | `id` | String (UUID) | Идентификатор события |
 | `sessionId` | String | Сессия |
-| `timestampMs` | Long | Epoch ms |
+| `timestampMs` | Long | Wall-clock UTC epoch ms |
+| `elapsedRealtimeNanos` | Long | Монотонная метка (`SystemClock.elapsedRealtimeNanos`) для синхронизации с OperatorBot |
+| `seq` | Long | Порядковый номер в сессии (1-based) |
+| `operatorActionId` | String? | Внешний id действия OperatorBot (nullable; бот пока не реализован) |
 | `source` | Enum | `TARGET_APP` / `OPERATOR` / `VOICE` / `SYSTEM` |
 | `type` | String | `view_clicked`, `session_started`, … |
 | `payloadJson` | String | Детали **после** маскирования |

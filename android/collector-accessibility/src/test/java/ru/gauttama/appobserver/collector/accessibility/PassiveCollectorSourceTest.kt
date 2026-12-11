@@ -33,7 +33,22 @@ class PassiveCollectorSourceTest {
         val text = xml.readText()
         assertTrue("canRetrieveWindowContent expected", "canRetrieveWindowContent=\"true\"" in text)
         assertTrue("no canPerformGestures", "canPerformGestures" !in text)
+        assertTrue("no canRequestFilterKeyEvents", "canRequestFilterKeyEvents" !in text)
+        assertTrue("no canTakeScreenshot", "canTakeScreenshot" !in text)
         assertTrue("no touch exploration flag", "flagRequestTouchExplorationMode" !in text)
         assertTrue("no canRequestTouchExplorationMode", "canRequestTouchExplorationMode" !in text)
+        assertTrue("no canControlMagnification", "canControlMagnification" !in text)
+    }
+
+    @Test
+    fun `service sources have no GLOBAL_ACTION or gesture control`() {
+        val root = File("src/main/java").canonicalFile
+        val text = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .joinToString("\n") { it.readText() }
+        assertTrue("GLOBAL_ACTION_ must not appear outside comments", 
+            PassiveModePolicy.findForbiddenTokens(text).none { it == "GLOBAL_ACTION_" })
+        assertTrue("dispatchGesture forbidden", "dispatchGesture(" !in text || 
+            PassiveModePolicy.findForbiddenTokens(text).none { it == "dispatchGesture(" })
     }
 }

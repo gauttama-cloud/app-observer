@@ -15,7 +15,6 @@ import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import java.util.Locale
-import java.util.UUID
 
 /**
  * Заглушка голосового коллектора (opt-in, выключен по умолчанию).
@@ -64,10 +63,8 @@ class VoiceCommentCollector(
                     put("stub", true)
                 }.toString()
                 trySend(
-                    ObserverEvent(
-                        id = UUID.randomUUID().toString(),
+                    ObserverEvent.create(
                         sessionId = sessionId,
-                        timestampMs = System.currentTimeMillis(),
                         source = EventSource.VOICE,
                         type = "voice_comment",
                         payloadJson = payload,

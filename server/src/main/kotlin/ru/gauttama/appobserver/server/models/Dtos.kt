@@ -22,10 +22,17 @@ data class SessionDto(
 data class EventDto(
     val id: String,
     val sessionId: String,
+    /** Wall-clock UTC epoch ms. */
     val timestampMs: Long,
     val source: String,
     val type: String,
     val payloadJson: String,
+    /** Монотонные наносекунды (elapsedRealtimeNanos) для синхронизации с OperatorBot. */
+    val elapsedRealtimeNanos: Long = 0L,
+    /** Порядковый номер в сессии (1-based); 0 = неизвестен / legacy. */
+    val seq: Long = 0L,
+    /** Внешний id действия OperatorBot; null пока бот не передаёт корреляцию. */
+    val operatorActionId: String? = null,
 )
 
 @Serializable
