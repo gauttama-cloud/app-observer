@@ -18,6 +18,9 @@ android {
         versionCode = 1
         versionName = "0.1.0-debug.taps"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Beget VPS (Caddy TLS на sslip.io). Ключ — экран настроек (= DEVICE_SHARED_KEY на сервере).
+        buildConfigField("String", "SERVER_BASE_URL", "\"https://45-67-59-150.sslip.io\"")
+        buildConfigField("String", "DEVICE_API_KEY", "\"\"")
     }
 
     buildTypes {
@@ -41,6 +44,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

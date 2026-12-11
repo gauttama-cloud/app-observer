@@ -7,15 +7,18 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import ru.gauttama.appobserver.config.ObserverSettingsStore
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.core.storage.ObserverDatabase
 import ru.gauttama.appobserver.privacy.ConsentStore
 
 /**
- * Пакетная выгрузка: любая сеть по умолчанию; на мобильной — дневной бюджет МБ,
- * увеличенный batch и обязательный gzip.
- * При создании сессии на сервер передаётся `aiAnalysisOptIn` из согласия.
+ * Пакетная выгрузка **всех** локальных событий сессии (включая latency/метрики и
+ * sync-поля timestampMs / elapsedRealtimeNanos / seq / operatorActionId).
+ * Любая сеть; на mobile — дневной бюджет МБ, больший batch и gzip.
+ * Очередь и повторы — WorkManager (exponential backoff).
+ * Адрес и ключ — настройки/BuildConfig (свой сервер).
  */
 @HiltWorker
 class SessionUploadWorker @AssistedInject constructor(
@@ -25,21 +28,27 @@ class SessionUploadWorker @AssistedInject constructor(
     private val database: ObserverDatabase,
     private val uploadClient: SessionUploadClient,
     private val uploadConstraints: UploadConstraints,
+    private val settingsStore: ObserverSettingsStore,
     private val mobileTrafficBudget: MobileTrafficBudget,
     private val consentStore: ConsentStore,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
-        val deviceToken = inputData.getString(KEY_DEVICE_TOKEN).orEmpty()
         val gzip = inputData.getBoolean(KEY_GZIP, uploadConstraints.gzip)
+        val effective = settingsStore.uploadConstraints(uploadConstraints)
+        val deviceToken = effective.deviceApiKey.ifBlank {
+            inputData.getString(KEY_DEVICE_TOKEN).orEmpty()
+        }
 
         return try {
             repository.enforceBudgets()
 
-            // Сервер не настроен: не падаем, события остаются в Room.
-            if (!uploadConstraints.isServerConfigured || !uploadClient.isConfigured) {
-                Log.i(TAG, "Сервер не настроен — выгрузка пропущена, буфер сохранён ($sessionId)")
+            uploadClient.baseUrl = effective.serverBaseUrl
+
+            // URL или ключ не заданы: не падаем, события остаются в Room.
+            if (!effective.isServerConfigured || !uploadClient.isConfigured) {
+                Log.i(TAG, "Сервер/ключ не настроены — выгрузка пропущена, буфер сохранён ($sessionId)")
                 return Result.success()
             }
 
@@ -47,11 +56,11 @@ class SessionUploadWorker @AssistedInject constructor(
             if (kind == NetworkKind.NONE) return Result.retry()
 
             if (kind == NetworkKind.MOBILE) {
-                if (!uploadConstraints.allowMobile || uploadConstraints.requireWifiOnly) {
+                if (!effective.allowMobile || effective.requireWifiOnly) {
                     Log.i(TAG, "Мобильная сеть запрещена настройками — откладываем")
                     return Result.retry()
                 }
-                if (mobileTrafficBudget.remainingBytes(uploadConstraints.dailyMobileBudgetMb) <= 0L) {
+                if (mobileTrafficBudget.remainingBytes(effective.dailyMobileBudgetMb) <= 0L) {
                     Log.i(TAG, "Дневной бюджет мобильного трафика исчерпан")
                     return Result.retry()
                 }
@@ -69,8 +78,8 @@ class SessionUploadWorker @AssistedInject constructor(
             }
 
             val batchSize = when (kind) {
-                NetworkKind.MOBILE -> uploadConstraints.mobileBatchSize
-                else -> uploadConstraints.wifiBatchSize
+                NetworkKind.MOBILE -> effective.mobileBatchSize
+                else -> effective.wifiBatchSize
             }
             val events = repository.listEventsLimited(sessionId, batchSize)
             if (events.isEmpty()) return Result.success()

@@ -11,7 +11,19 @@ docker compose up -d
 
 По умолчанию `:8080`, БД `jdbc:postgresql://localhost:5432/app_observer`.
 
-Переменные: `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`.
+Переменные: `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`,
+`DEVICE_SHARED_KEY` / `DEVICE_ALLOWED_TOKENS`, `ADMIN_TOKEN`, `MAX_BODY_BYTES`.
+
+## Production (VPS)
+
+См. [docs/server-deploy.md](../docs/server-deploy.md).
+
+```bash
+cp .env.example .env   # заполнить секреты, APP_DOMAIN
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+```
+
+Стек: Postgres (том) + Ktor (`Dockerfile`) + Caddy (80/443, авто TLS).
 
 ## API
 
@@ -24,6 +36,10 @@ docker compose up -d
 - `GET /admin/ai-budget` — дневной бюджет токенов
 
 Админ-эндпоинты: заголовок `X-Admin-Token` = `ADMIN_TOKEN` (если env задан).
+
+Ingest (`/sessions`, `/config`, `/analysis`): обязательный `X-Device-Token`, совпадающий с
+`DEVICE_SHARED_KEY` или списком `DEVICE_ALLOWED_TOKENS`. Без ключей в env в проде — все запросы 401.
+`GET /health` — без авторизации.
 
 ## ИИ-анализ
 

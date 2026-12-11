@@ -35,6 +35,7 @@ docker compose up -d
 
 - [Архитектура](docs/architecture.md) — согласие, allowlist, throttle, выгрузка, EventQueue
 - [Тест на телефоне](docs/testing-on-device.md) — установка debug APK, Accessibility, экспорт сессии
+- [Свой сервер на VPS](docs/server-deploy.md) — Docker + Caddy TLS, `.env`, curl, бэкап (Beget / `<IP/домен VPS>`)
 
 ## CI
 

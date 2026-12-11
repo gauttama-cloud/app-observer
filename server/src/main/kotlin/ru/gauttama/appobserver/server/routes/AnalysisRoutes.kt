@@ -15,6 +15,8 @@ import ru.gauttama.appobserver.server.models.AnalyzeSessionRequest
 fun Route.analysisRoutes() {
     route("/analysis") {
         get("/sessions/{id}") {
+            call.requireDeviceAuth()
+            call.enforceRateLimit()
             val id = call.parameters["id"] ?: throw IllegalArgumentException("id обязателен")
             val service = call.application.attributes[AnalysisServiceKey]
             val existing = AnalysisRepository.findLatestForSession(id)
@@ -27,6 +29,8 @@ fun Route.analysisRoutes() {
         }
 
         post("/sessions/{id}") {
+            call.requireDeviceAuth()
+            call.enforceRateLimit()
             val id = call.parameters["id"] ?: throw IllegalArgumentException("id обязателен")
             val body = runCatching { call.receive<AnalyzeSessionRequest>() }
                 .getOrDefault(AnalyzeSessionRequest())
@@ -36,6 +40,8 @@ fun Route.analysisRoutes() {
         }
 
         get("/report") {
+            call.requireDeviceAuth()
+            call.enforceRateLimit()
             val pkg = call.request.queryParameters["package"]
                 ?: throw IllegalArgumentException("package обязателен")
             val from = call.request.queryParameters["from"]?.toLongOrNull()

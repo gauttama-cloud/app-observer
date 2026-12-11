@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
 import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
+import ru.gauttama.appobserver.config.ObserverSettingsStore
 import ru.gauttama.appobserver.core.model.BufferBudgets
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
@@ -35,11 +36,20 @@ object AppModule {
     @Singleton
     fun provideBufferBudgets(): BufferBudgets = BufferBudgets()
 
+    /**
+     * Базовая политика сети/пачек. URL и ключ подставляются из [ObserverSettingsStore]
+     * в момент выгрузки (не замораживаются при старте процесса).
+     */
     @Provides
     @Singleton
     fun provideUploadConstraints(): UploadConstraints = UploadConstraints(
-        // Пусто = offline/debug: события только в Room + экспорт Share.
-        serverBaseUrl = "",
+        requireWifiOnly = false,
+        allowMobile = true,
+        preferWifi = true,
+        // Выгрузка всех логов (сессии/события/метрики) не ждёт зарядку — WorkManager + retries.
+        requireCharging = false,
+        gzip = true,
+        dailyMobileBudgetMb = 50,
     )
 
     @Provides
@@ -73,12 +83,12 @@ object AppModule {
     fun provideUploadClient(
         httpClient: HttpClient,
         json: Json,
-        uploadConstraints: UploadConstraints,
+        settingsStore: ObserverSettingsStore,
     ): SessionUploadClient =
         SessionUploadClient(
             httpClient = httpClient,
             json = json,
-            baseUrl = uploadConstraints.serverBaseUrl,
+            baseUrl = settingsStore.serverBaseUrl(),
         )
 
     @Provides

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  База: https-only.
+  Cleartext разрешён только для текущего Beget VPS (до TLS на sslip.io / своём домене).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">45.67.59.150</domain>
+    </domain-config>
+</network-security-config>

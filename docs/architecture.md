@@ -126,7 +126,10 @@ POST /sessions/{id}/events
 
 Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 
-Если `UploadConstraints.serverBaseUrl` пуст (по умолчанию), сетевая выгрузка **не ставится** и не падает: события остаются в Room; для проверки на устройстве — **«Экспорт сессии»** (Share JSON). См. `docs/testing-on-device.md`.
+Выгрузка включается только при **непустых** `serverBaseUrl` **и** `deviceApiKey` (BuildConfig / экран настроек).
+По умолчанию URL и ключ **пустые** → выгрузка **выкл**, события в Room;
+для проверки — **«Экспорт сессии»** (Share JSON). Развёртывание своего VPS: `docs/server-deploy.md`
+(заказ Beget: Context `docs/beget-vps-instruction.md`).
 
 ## Сервер
 

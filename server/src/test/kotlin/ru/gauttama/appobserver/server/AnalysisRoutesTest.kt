@@ -73,7 +73,9 @@ class AnalysisRoutesTest {
             )
         }
 
-        val analysis = client.get("/analysis/sessions/sess-no-ai")
+        val analysis = client.get("/analysis/sessions/sess-no-ai") {
+            header("X-Device-Token", "dev-ai")
+        }
         assertEquals(HttpStatusCode.OK, analysis.status)
         assertTrue(analysis.bodyAsText().contains("DISABLED"))
         assertEquals(0, mock.callCount)
@@ -150,7 +152,9 @@ class AnalysisRoutesTest {
             )
         }
 
-        val disabled = client.get("/analysis/sessions/sess-ai")
+        val disabled = client.get("/analysis/sessions/sess-ai") {
+            header("X-Device-Token", "dev-ai2")
+        }
         assertEquals(HttpStatusCode.OK, disabled.status)
         assertTrue(disabled.bodyAsText().contains("DISABLED"))
         assertEquals(0, mock.callCount)
@@ -164,6 +168,7 @@ class AnalysisRoutesTest {
             toggleResp.bodyAsText().contains("\"enabled\":true"))
 
         val enabled = client.post("/analysis/sessions/sess-ai") {
+            header("X-Device-Token", "dev-ai2")
             contentType(ContentType.Application.Json)
             setBody("""{"force":true}""")
         }
@@ -172,7 +177,9 @@ class AnalysisRoutesTest {
         assertTrue(body.contains("\"status\": \"OK\"") || body.contains("\"status\":\"OK\""), body)
         assertTrue(mock.callCount >= 1)
 
-        val report = client.get("/analysis/report?package=com.example.target&from=1690000000000&to=1800000000000")
+        val report = client.get("/analysis/report?package=com.example.target&from=1690000000000&to=1800000000000") {
+            header("X-Device-Token", "dev-ai2")
+        }
         assertEquals(HttpStatusCode.OK, report.status)
         assertFalse(report.bodyAsText().isBlank())
     }
