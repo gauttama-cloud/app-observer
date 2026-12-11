@@ -9,10 +9,11 @@ RUN useradd --system --create-home --uid 10001 appuser \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 COPY dist/app-observer-server /app
-RUN chown -R appuser:appuser /app
+RUN chmod -R a+rX /app \
+    && chmod a+x /app/bin/app-observer-server \
+    && chown -R appuser:appuser /app
 USER appuser
 ENV PORT=8080
-# Переопределяется compose: JAVA_TOOL_OPTIONS
 ENV JAVA_TOOL_OPTIONS="-Xmx256m -Xms64m"
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
