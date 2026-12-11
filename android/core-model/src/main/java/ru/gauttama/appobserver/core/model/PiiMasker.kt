@@ -6,13 +6,22 @@ package ru.gauttama.appobserver.core.model
  * Порядок:
  * 1) структурированные ПДн (email, URL-параметры, карты, телефоны, токены, адреса, ФИО);
  * 2) все оставшиеся цифры → `#` (длина сохраняется).
+ *
+ * Android ICU **не поддерживает** inline-флаг `U` (`(?U)` / `(?Ui)` → PatternSyntaxException
+ * → ExceptionInInitializerError при первом maskText, краш Старт на Realme).
+ *
+ * Для кириллицы: `(?iu)` = CASE_INSENSITIVE + UNICODE_CASE (строчная `u`, не `U`).
+ * Границы слов — через `\p{L}` / lookahead, не `\b` (ASCII-only без UNICODE_CHARACTER_CLASS).
+ * Lookbehind только фиксированной длины (`(?<!\d)`).
  */
 object PiiMasker {
     const val REDACTED = "[REDACTED]"
     @Deprecated("Use REDACTED", ReplaceWith("REDACTED"))
     const val MASK = REDACTED
 
-    // (?U) — Unicode character class, чтобы \b работал с кириллицей
+    /** Lookahead «конец слова» без (?U)/\b. */
+    private const val WORD_END = """(?=[^\p{L}]|$)"""
+
     private val emailRegex = Regex(
         """[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""",
     )
@@ -32,13 +41,30 @@ object PiiMasker {
     private val passwordAssignmentRegex = Regex(
         """(?i)\b(password|passwd|pwd|pass|secret|token|api[_-]?key|auth)\b\s*[:=]\s*([^\s,;}"']+)""",
     )
+    // (?iu) — кириллический IGNORE_CASE без запрещённого (?U)
     private val addressHintRegex = Regex(
-        """(?Ui)(?:^|[^\p{L}])((?:ул\.?|улица|пр-т|проспект|пер\.?|переулок|д\.?|дом|кв\.?|квартира|стр\.?|корп\.?)\b[^\n,]{0,80})""",
+        """(?iu)(?:^|[^\p{L}])((?:ул\.?|улица|пр-т|проспект|пер\.?|переулок|д\.?|дом|кв\.?|квартира|стр\.?|корп\.?)$WORD_END[^\n,]{0,80})""",
     )
     private val fioLabeledRegex = Regex(
-        """(?Ui)(?:^|[^\p{L}])((?:фио|ф\.?\s*и\.?\s*о\.?|имя|фамилия|отчество|name|full[_ ]?name)\b\s*[:=]?\s*)([\p{L}][\p{L}\-]{1,}(?:\s+[\p{L}][\p{L}\-]{1,}){0,3})""",
+        """(?iu)(?:^|[^\p{L}])((?:фио|ф\.?\s*и\.?\s*о\.?|имя|фамилия|отчество|name|full[_ ]?name)$WORD_END\s*[:=]?\s*)([\p{L}][\p{L}\-]{1,}(?:\s+[\p{L}][\p{L}\-]{1,}){0,3})""",
     )
     private val digitRegex = Regex("""\d""")
+
+    /**
+     * Строки паттернов для регрессии Android ICU (нет флага U).
+     * Вызов также прогревает `<clinit>` объекта.
+     */
+    fun patternSourcesForCompatCheck(): List<String> = listOf(
+        emailRegex.pattern,
+        urlWithQueryRegex.pattern,
+        cardRegex.pattern,
+        phoneRegex.pattern,
+        jwtOrTokenRegex.pattern,
+        passwordAssignmentRegex.pattern,
+        addressHintRegex.pattern,
+        fioLabeledRegex.pattern,
+        digitRegex.pattern,
+    )
 
     fun maskText(text: String?): String? {
         if (text.isNullOrEmpty()) return text

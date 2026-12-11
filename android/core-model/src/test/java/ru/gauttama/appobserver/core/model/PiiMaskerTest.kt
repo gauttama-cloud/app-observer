@@ -7,6 +7,30 @@ import org.junit.Test
 
 class PiiMaskerTest {
 
+    /** Регрессия Realme: `(?Ui)` ронял `<clinit>` → ExceptionInInitializerError на Старт. */
+    @Test
+    fun `init and mask address fio digits without throwing`() {
+        val sources = PiiMasker.patternSourcesForCompatCheck()
+        assertTrue(sources.isNotEmpty())
+        // Запрещён только флаг U (UNICODE_CHARACTER_CLASS). Строчная u (UNICODE_CASE) — ок.
+        val unsupportedU = Regex("""\(\?[imsUd]*U[imsUd]*\)""")
+        sources.forEach { pattern ->
+            assertFalse(
+                "Android ICU rejects uppercase U flag in: $pattern",
+                unsupportedU.containsMatchIn(pattern),
+            )
+        }
+        // Прогрев clinit + маскирование адреса / ФИО / цифр (переносы — чтобы адрес не съел «код»)
+        val result = PiiMasker.maskText(
+            "ФИО: Иванов Иван Иванович\nул. Ленина д. 10 кв. 5\nкод 42",
+        )!!
+        assertTrue("expected redacted in: $result", result.contains(PiiMasker.REDACTED))
+        assertFalse("fio leaked: $result", result.contains("Иванов"))
+        assertFalse("address leaked: $result", result.contains("Ленина"))
+        assertFalse("digits remain: $result", result.any { it.isDigit() })
+        assertTrue("expected # from digit pass in: $result", result.contains('#'))
+    }
+
     @Test
     fun `masks email before digit pass`() {
         val result = PiiMasker.maskText("user@example.com сказал")!!
