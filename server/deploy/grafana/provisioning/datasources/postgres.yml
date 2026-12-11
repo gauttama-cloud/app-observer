@@ -1,0 +1,20 @@
+# Datasource пароль берётся из env контейнера (GRAFANA_PG_PASSWORD).
+# Секреты в git не коммитятся — только на VPS в .env.
+apiVersion: 1
+
+datasources:
+  - name: App Observer Postgres
+    uid: app_observer_pg
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: grafana_ro
+    isDefault: true
+    editable: false
+    jsonData:
+      database: app_observer
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    secureJsonData:
+      password: $__env{GRAFANA_PG_PASSWORD}

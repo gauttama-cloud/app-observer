@@ -1,7 +1,14 @@
 # HTTP на голый IP (без TLS). Задайте APP_IP в .env.
 http://{$APP_IP} {
 	encode gzip
-	reverse_proxy server:8080
+
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	handle {
+		reverse_proxy server:8080
+	}
 
 	request_body {
 		max_size {$MAX_BODY_BYTES}
@@ -19,11 +26,16 @@ http://{$APP_IP} {
 }
 
 # HTTPS через домен или sslip.io (Let's Encrypt).
-# ACME email: задайте валидный адрес в Caddy через env/Caddyfile при необходимости;
-# domain example.com Let's Encrypt отклоняет.
 {$APP_DOMAIN} {
 	encode gzip
-	reverse_proxy server:8080
+
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	handle {
+		reverse_proxy server:8080
+	}
 
 	request_body {
 		max_size {$MAX_BODY_BYTES}
