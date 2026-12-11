@@ -11,6 +11,11 @@ data class SessionDto(
     val status: String = "ACTIVE",
     /** Анонимизированный токен устройства (хэш), без ANDROID_ID/GAID. */
     val deviceToken: String? = null,
+    /**
+     * Согласие на ИИ-анализ с устройства (`ai_analysis_opt_in`).
+     * По умолчанию выключено; при false данные пользователя в LLM не отправляются.
+     */
+    val aiAnalysisOptIn: Boolean = false,
 )
 
 @Serializable

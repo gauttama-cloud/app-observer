@@ -27,6 +27,7 @@ object SessionRepository {
             it[endedAtMs] = session.endedAtMs
             it[status] = session.status
             it[deviceToken] = session.deviceToken
+            it[aiAnalysisOptIn] = session.aiAnalysisOptIn
         }
         session
     }
@@ -42,6 +43,7 @@ object SessionRepository {
                     endedAtMs = row[SessionsTable.endedAtMs],
                     status = row[SessionsTable.status],
                     deviceToken = row[SessionsTable.deviceToken],
+                    aiAnalysisOptIn = row[SessionsTable.aiAnalysisOptIn],
                 )
             }
     }
@@ -59,6 +61,7 @@ object SessionRepository {
             endedAtMs = sessionRow[SessionsTable.endedAtMs],
             status = sessionRow[SessionsTable.status],
             deviceToken = sessionRow[SessionsTable.deviceToken],
+            aiAnalysisOptIn = sessionRow[SessionsTable.aiAnalysisOptIn],
         )
         val events = EventsTable.selectAll()
             .where { EventsTable.sessionId eq id }

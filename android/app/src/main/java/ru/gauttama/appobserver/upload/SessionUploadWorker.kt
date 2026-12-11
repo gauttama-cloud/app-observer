@@ -9,19 +9,24 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.EventRepository
+import ru.gauttama.appobserver.core.storage.ObserverDatabase
+import ru.gauttama.appobserver.privacy.ConsentStore
 
 /**
  * Пакетная выгрузка: любая сеть по умолчанию; на мобильной — дневной бюджет МБ,
  * увеличенный batch и обязательный gzip.
+ * При создании сессии на сервер передаётся `aiAnalysisOptIn` из согласия.
  */
 @HiltWorker
 class SessionUploadWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val repository: EventRepository,
+    private val database: ObserverDatabase,
     private val uploadClient: SessionUploadClient,
     private val uploadConstraints: UploadConstraints,
     private val mobileTrafficBudget: MobileTrafficBudget,
+    private val consentStore: ConsentStore,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -52,6 +57,17 @@ class SessionUploadWorker @AssistedInject constructor(
                 }
             }
 
+            val sessionEntity = database.sessionDao().getById(sessionId)
+            val consentAi = consentStore.read().aiAnalysisOptIn
+            if (sessionEntity != null) {
+                val session = sessionEntity.toDomain().copy(aiAnalysisOptIn = consentAi)
+                runCatching {
+                    uploadClient.createSession(session, deviceToken)
+                }.onFailure { e ->
+                    Log.w(TAG, "createSession: ${e.message}")
+                }
+            }
+
             val batchSize = when (kind) {
                 NetworkKind.MOBILE -> uploadConstraints.mobileBatchSize
                 else -> uploadConstraints.wifiBatchSize
@@ -71,7 +87,7 @@ class SessionUploadWorker @AssistedInject constructor(
             }
             Log.i(
                 TAG,
-                "Выгружено ${events.size} событий ($kind, gzip=$useGzip, ~${uploadedBytes}B)",
+                "Выгружено ${events.size} событий ($kind, gzip=$useGzip, ~${uploadedBytes}B, aiOptIn=$consentAi)",
             )
             Result.success()
         } catch (e: Exception) {

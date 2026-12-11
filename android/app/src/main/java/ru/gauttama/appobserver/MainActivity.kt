@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity() {
                 if (state.showConsent) {
                     ConsentScreen(
                         selectedAppsSummary = state.selectedAppsSummary,
+                        aiAnalysisOptIn = state.aiAnalysisOptIn,
+                        onAiAnalysisOptInChange = viewModel::setAiAnalysisOptIn,
                         onAccept = viewModel::grantConsentForSkeleton,
                         onDecline = { finish() },
                     )

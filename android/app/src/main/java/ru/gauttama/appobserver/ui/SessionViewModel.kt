@@ -58,6 +58,7 @@ data class SessionUiState(
     val consentGranted: Boolean = false,
     val screenCaptureEnabled: Boolean = false,
     val voiceEnabled: Boolean = false,
+    val aiAnalysisOptIn: Boolean = false,
     val showConsent: Boolean = true,
     val serverConfigured: Boolean = false,
     val batteryOptimizationsIgnored: Boolean = true,
@@ -188,6 +189,7 @@ class SessionViewModel @Inject constructor(
                 consentGranted = granted,
                 screenCaptureEnabled = consent.screenCaptureOptIn,
                 voiceEnabled = consent.voiceOptIn,
+                aiAnalysisOptIn = consent.aiAnalysisOptIn,
                 showConsent = !granted,
                 statusMessage = statusFor(
                     granted,
@@ -211,10 +213,16 @@ class SessionViewModel @Inject constructor(
 
     fun refreshBatteryStatus() = refreshServiceStatuses()
 
+    fun setAiAnalysisOptIn(enabled: Boolean) {
+        consentStore.setAiAnalysisOptIn(enabled)
+        _state.update { it.copy(aiAnalysisOptIn = enabled) }
+    }
+
     fun grantConsentForSkeleton() {
         consentStore.grantJournalConsent()
         consentStore.setScreenCaptureOptIn(false)
         consentStore.setVoiceOptIn(false)
+        // ai_analysis_opt_in сохраняется тем значением, что выбрал пользователь на экране согласия
         refreshConsent()
         refreshServiceStatuses()
         _state.update { it.copy(showConsent = false) }

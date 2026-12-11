@@ -12,6 +12,7 @@ data class SessionEntity(
     val startedAtMs: Long,
     val endedAtMs: Long?,
     val status: String,
+    val aiAnalysisOptIn: Boolean = false,
 ) {
     fun toDomain(): SessionInfo = SessionInfo(
         id = id,
@@ -19,6 +20,7 @@ data class SessionEntity(
         startedAtMs = startedAtMs,
         endedAtMs = endedAtMs,
         status = SessionStatus.valueOf(status),
+        aiAnalysisOptIn = aiAnalysisOptIn,
     )
 
     companion object {
@@ -28,6 +30,7 @@ data class SessionEntity(
             startedAtMs = session.startedAtMs,
             endedAtMs = session.endedAtMs,
             status = session.status.name,
+            aiAnalysisOptIn = session.aiAnalysisOptIn,
         )
     }
 }
