@@ -4,11 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import ru.gauttama.appobserver.core.model.A11yConnectionStatus
 
 /**
  * Мост между UI/foreground-сервисом и [ObserverAccessibilityService].
- * Держит диагностику для главного экрана (Realme: служба «вкл», но не в процессе /
- * события отфильтрованы allowlist’ом).
+ *
+ * «Служба подключена» для UI = [A11yConnectionStatus.isEffectivelyConnected]:
+ * onServiceConnected **или** свежий heartbeat (событие).
  */
 object AccessibilitySessionBridge {
     @Volatile
@@ -26,8 +28,10 @@ object AccessibilitySessionBridge {
     var onAllowlistChanged: ((Set<String>) -> Unit)? = null
 
     data class Diagnostics(
-        /** onServiceConnected в этом процессе (или heartbeat из onAccessibilityEvent). */
-        val serviceConnected: Boolean = false,
+        /** Сырой флаг onServiceConnected / onDestroy в этом процессе. */
+        val processBound: Boolean = false,
+        /** Последний heartbeat: onServiceConnected или onAccessibilityEvent. */
+        val lastHeartbeatAtMs: Long? = null,
         val allowlistSize: Int = 0,
         /** События, дошедшие до sink (после allowlist). */
         val eventsEmitted: Long = 0,
@@ -41,9 +45,20 @@ object AccessibilitySessionBridge {
         val lastSkipReason: String? = null,
         val lastError: String? = null,
         val lastErrorAtMs: Long? = null,
-        /** false = publishAllowlist не дошёл до serviceInfo (служба не в процессе). */
+        /** false = publishAllowlist не дошёл до serviceInfo (callback null). */
         val allowlistAppliedToService: Boolean = false,
-    )
+    ) {
+        /** Для UI: bind или свежий heartbeat. */
+        fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean =
+            A11yConnectionStatus.isEffectivelyConnected(
+                processBound = processBound,
+                lastHeartbeatAtMs = lastHeartbeatAtMs,
+                nowMs = nowMs,
+            )
+
+        @Deprecated("Use isEffectivelyConnected()", ReplaceWith("isEffectivelyConnected()"))
+        val serviceConnected: Boolean get() = isEffectivelyConnected()
+    }
 
     private val _diagnostics = MutableStateFlow(Diagnostics())
     val diagnostics: StateFlow<Diagnostics> = _diagnostics.asStateFlow()
@@ -63,27 +78,51 @@ object AccessibilitySessionBridge {
         return applied
     }
 
-    fun markServiceConnected(connected: Boolean) {
-        _diagnostics.update { it.copy(serviceConnected = connected) }
+    fun markServiceConnected(connected: Boolean, atMs: Long = System.currentTimeMillis()) {
+        _diagnostics.update { d ->
+            val next = d.copy(
+                processBound = connected,
+                lastHeartbeatAtMs = if (connected) atMs else d.lastHeartbeatAtMs,
+            )
+            clearStaleError(next)
+        }
+    }
+
+    fun heartbeat(atMs: Long = System.currentTimeMillis()) {
+        _diagnostics.update { d ->
+            clearStaleError(
+                d.copy(
+                    processBound = true,
+                    lastHeartbeatAtMs = atMs,
+                ),
+            )
+        }
     }
 
     fun recordEvent(type: String, atMs: Long = System.currentTimeMillis()) {
-        _diagnostics.update {
-            it.copy(
-                eventsEmitted = it.eventsEmitted + 1,
-                lastEventAtMs = atMs,
-                lastEventType = type,
+        _diagnostics.update { d ->
+            clearStaleError(
+                d.copy(
+                    processBound = true,
+                    lastHeartbeatAtMs = atMs,
+                    eventsEmitted = d.eventsEmitted + 1,
+                    lastEventAtMs = atMs,
+                    lastEventType = type,
+                ),
             )
         }
     }
 
     fun recordSeen(packageName: String?, atMs: Long = System.currentTimeMillis()) {
-        _diagnostics.update {
-            it.copy(
-                serviceConnected = true,
-                eventsSeen = it.eventsSeen + 1,
-                lastSeenPackage = packageName,
-                lastEventAtMs = atMs,
+        _diagnostics.update { d ->
+            clearStaleError(
+                d.copy(
+                    processBound = true,
+                    lastHeartbeatAtMs = atMs,
+                    eventsSeen = d.eventsSeen + 1,
+                    lastSeenPackage = packageName,
+                    lastEventAtMs = atMs,
+                ),
             )
         }
     }
@@ -104,7 +143,16 @@ object AccessibilitySessionBridge {
         }
     }
 
-    /** Сброс счётчиков при новой сессии (allowlist/connected сохраняем). */
+    fun clearError() {
+        _diagnostics.update { it.copy(lastError = null, lastErrorAtMs = null) }
+    }
+
+    /** Полный сброс диагностики (тесты / отзыв согласия). */
+    fun resetDiagnostics() {
+        _diagnostics.value = Diagnostics()
+    }
+
+    /** Сброс счётчиков при новой сессии (bind/heartbeat сохраняем). */
     fun resetSessionCounters() {
         _diagnostics.update {
             it.copy(
@@ -123,5 +171,18 @@ object AccessibilitySessionBridge {
     fun clearSessionRuntime() {
         activeSessionId = null
         eventSink = null
+    }
+
+    fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean =
+        _diagnostics.value.isEffectivelyConnected(nowMs)
+
+    private fun clearStaleError(d: Diagnostics): Diagnostics {
+        return if (d.isEffectivelyConnected() &&
+            A11yConnectionStatus.isStaleA11yProcessError(d.lastError)
+        ) {
+            d.copy(lastError = null, lastErrorAtMs = null)
+        } else {
+            d
+        }
     }
 }

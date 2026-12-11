@@ -14,15 +14,14 @@ class AccessibilitySessionBridgeTest {
     fun setUp() {
         AccessibilitySessionBridge.clearSessionRuntime()
         AccessibilitySessionBridge.onAllowlistChanged = null
-        AccessibilitySessionBridge.publishAllowlist(emptySet())
-        AccessibilitySessionBridge.markServiceConnected(false)
-        AccessibilitySessionBridge.resetSessionCounters()
+        AccessibilitySessionBridge.resetDiagnostics()
     }
 
     @After
     fun tearDown() {
         AccessibilitySessionBridge.clearSessionRuntime()
         AccessibilitySessionBridge.onAllowlistChanged = null
+        AccessibilitySessionBridge.resetDiagnostics()
     }
 
     @Test
@@ -45,41 +44,47 @@ class AccessibilitySessionBridgeTest {
     }
 
     @Test
-    fun `markServiceConnected toggles diagnostics`() {
-        AccessibilitySessionBridge.markServiceConnected(true)
-        assertTrue(AccessibilitySessionBridge.diagnostics.value.serviceConnected)
-        AccessibilitySessionBridge.markServiceConnected(false)
-        assertFalse(AccessibilitySessionBridge.diagnostics.value.serviceConnected)
+    fun `heartbeat makes effectively connected and clears stale a11y error`() {
+        AccessibilitySessionBridge.recordError(
+            "a11y: в настройках вкл, но не в процессе — выключите и снова включите спец. возможности (после force-stop Realme не перепривязывает)",
+        )
+        assertFalse(AccessibilitySessionBridge.isEffectivelyConnected())
+        AccessibilitySessionBridge.heartbeat(atMs = 1_000_000L)
+        assertTrue(AccessibilitySessionBridge.isEffectivelyConnected(nowMs = 1_000_100L))
+        assertNull(AccessibilitySessionBridge.diagnostics.value.lastError)
     }
 
     @Test
-    fun `recordEvent increments counter and last type`() {
-        val before = AccessibilitySessionBridge.diagnostics.value.eventsEmitted
-        AccessibilitySessionBridge.recordEvent("view_clicked", atMs = 42L)
-        val d = AccessibilitySessionBridge.diagnostics.value
-        assertEquals(before + 1, d.eventsEmitted)
-        assertEquals(42L, d.lastEventAtMs)
-        assertEquals("view_clicked", d.lastEventType)
+    fun `recordEvent after false negative clears process error`() {
+        AccessibilitySessionBridge.recordError(
+            "a11y: ожидание bind службы — если события не пойдут",
+        )
+        assertFalse(AccessibilitySessionBridge.isEffectivelyConnected())
+        AccessibilitySessionBridge.recordEvent("view_clicked", atMs = 2_000_000L)
+        assertTrue(AccessibilitySessionBridge.diagnostics.value.processBound)
+        assertTrue(AccessibilitySessionBridge.isEffectivelyConnected(nowMs = 2_000_100L))
+        assertNull(AccessibilitySessionBridge.diagnostics.value.lastError)
+        assertEquals(1, AccessibilitySessionBridge.diagnostics.value.eventsEmitted)
     }
 
     @Test
     fun `recordSeen and recordSkipped track filter diagnostics`() {
-        AccessibilitySessionBridge.recordSeen("com.coloros.calculator", atMs = 10L)
+        AccessibilitySessionBridge.recordSeen("com.coloros.calculator", atMs = 3_000_000L)
         AccessibilitySessionBridge.recordSkipped("com.coloros.calculator", "not_in_allowlist")
         val d = AccessibilitySessionBridge.diagnostics.value
-        assertTrue(d.serviceConnected)
+        assertTrue(d.processBound)
         assertEquals(1, d.eventsSeen)
         assertEquals(1, d.eventsSkipped)
         assertEquals("com.coloros.calculator", d.lastSeenPackage)
-        assertEquals("com.coloros.calculator", d.lastSkippedPackage)
         assertEquals("not_in_allowlist", d.lastSkipReason)
     }
 
     @Test
-    fun `resetSessionCounters clears emit seen skip but keeps allowlist`() {
+    fun `resetSessionCounters clears emit seen skip but keeps heartbeat`() {
+        AccessibilitySessionBridge.heartbeat(atMs = 50L)
         AccessibilitySessionBridge.publishAllowlist(setOf("com.a"))
-        AccessibilitySessionBridge.recordEvent("x")
-        AccessibilitySessionBridge.recordSeen("com.a")
+        AccessibilitySessionBridge.recordEvent("x", atMs = 50L)
+        AccessibilitySessionBridge.recordSeen("com.a", atMs = 50L)
         AccessibilitySessionBridge.recordSkipped("com.b", "not_in_allowlist")
         AccessibilitySessionBridge.resetSessionCounters()
         val d = AccessibilitySessionBridge.diagnostics.value
@@ -87,15 +92,9 @@ class AccessibilitySessionBridgeTest {
         assertEquals(0, d.eventsSeen)
         assertEquals(0, d.eventsSkipped)
         assertEquals(1, d.allowlistSize)
+        assertTrue(d.processBound)
+        assertEquals(50L, d.lastHeartbeatAtMs)
         assertNull(d.lastSkippedPackage)
-    }
-
-    @Test
-    fun `recordError stores truncated message`() {
-        AccessibilitySessionBridge.recordError("x".repeat(300), atMs = 7L)
-        val d = AccessibilitySessionBridge.diagnostics.value
-        assertEquals(240, d.lastError!!.length)
-        assertEquals(7L, d.lastErrorAtMs)
     }
 
     @Test

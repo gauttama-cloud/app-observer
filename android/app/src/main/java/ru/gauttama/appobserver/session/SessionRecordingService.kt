@@ -117,14 +117,19 @@ class SessionRecordingService : Service() {
         AccessibilitySessionBridge.resetSessionCounters()
         AccessibilitySessionBridge.activeSessionId = sessionId
         AccessibilitySessionBridge.eventSink = sink
+        // Синхронизация с системой: dumpsys Bound / AM list → не ждать только onServiceConnected.
+        if (AccessibilityStatus.isObserverServiceBound(this)) {
+            AccessibilitySessionBridge.heartbeat()
+        }
         val applied = AccessibilitySessionBridge.publishAllowlist(allowlist)
 
         val settingsOn = AccessibilityStatus.isObserverServiceEnabled(this)
-        val connected = AccessibilitySessionBridge.diagnostics.value.serviceConnected
+        val connected = AccessibilitySessionBridge.isEffectivelyConnected()
         if (!connected) {
+            // Мягко: не травим UI навсегда — heartbeat/события снимут ошибку сами.
             AccessibilitySessionBridge.recordError(
                 if (settingsOn) {
-                    "a11y: в настройках вкл, но не в процессе — выключите и снова включите спец. возможности (после force-stop Realme не перепривязывает)"
+                    "a11y: ожидание bind службы — если события не пойдут, выключите и снова включите спец. возможности"
                 } else {
                     "a11y: служба выключена в спец. возможностях"
                 },
@@ -133,6 +138,8 @@ class SessionRecordingService : Service() {
             AccessibilitySessionBridge.recordError(
                 "a11y: allowlist не применён к serviceInfo — служба не подписана на onAllowlistChanged",
             )
+        } else {
+            AccessibilitySessionBridge.clearError()
         }
 
         scope.launch {
@@ -147,7 +154,7 @@ class SessionRecordingService : Service() {
                     stopSelf()
                     return@launch
                 }
-                if (!appliedAgain && AccessibilitySessionBridge.diagnostics.value.serviceConnected) {
+                if (!appliedAgain && AccessibilitySessionBridge.isEffectivelyConnected()) {
                     AccessibilitySessionBridge.recordError(
                         "a11y: служба подключена, но callback allowlist отсутствует",
                     )
@@ -172,7 +179,7 @@ class SessionRecordingService : Service() {
                         payloadJson = buildJsonObject {
                             put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
                             put("passwordMask", PasswordMasker.MASK)
-                            put("a11yConnected", AccessibilitySessionBridge.diagnostics.value.serviceConnected)
+                            put("a11yConnected", AccessibilitySessionBridge.isEffectivelyConnected())
                             put("allowlistApplied", appliedAgain)
                         }.toString(),
                     ),

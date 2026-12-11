@@ -134,7 +134,7 @@ class SessionViewModel @Inject constructor(
             batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
             accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
             notificationsGranted = SessionRecordingService.canPostNotifications(context),
-            serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+            serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -178,7 +178,7 @@ class SessionViewModel @Inject constructor(
             AccessibilitySessionBridge.diagnostics.collect { d ->
                 _state.update {
                     it.copy(
-                        serviceConnected = d.serviceConnected,
+                        serviceConnected = d.isEffectivelyConnected(),
                         bridgeEventsEmitted = d.eventsEmitted,
                         bridgeEventsSeen = d.eventsSeen,
                         bridgeEventsSkipped = d.eventsSkipped,
@@ -246,12 +246,16 @@ class SessionViewModel @Inject constructor(
     }
 
     fun refreshServiceStatuses() {
+        if (AccessibilityStatus.isObserverServiceBound(context)) {
+            AccessibilitySessionBridge.heartbeat()
+        }
         _state.update {
             it.copy(
                 batteryOptimizationsIgnored = DevicePowerHints.isIgnoringBatteryOptimizations(context),
                 accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
                 notificationsGranted = SessionRecordingService.canPostNotifications(context),
-                serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+                serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
+                lastError = AccessibilitySessionBridge.diagnostics.value.lastError,
             )
         }
     }
@@ -296,7 +300,7 @@ class SessionViewModel @Inject constructor(
                         DevicePowerHints.isIgnoringBatteryOptimizations(context),
                     accessibilityEnabled = AccessibilityStatus.isObserverServiceEnabled(context),
                     notificationsGranted = SessionRecordingService.canPostNotifications(context),
-                    serviceConnected = AccessibilitySessionBridge.diagnostics.value.serviceConnected,
+                    serviceConnected = AccessibilitySessionBridge.isEffectivelyConnected(),
                     statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }

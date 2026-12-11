@@ -48,14 +48,24 @@ object AccessibilityStatus {
             }
         }
 
-        // 2) AccessibilityManager — что реально подключено сейчас
+        // 2) AccessibilityManager — что реально в списке enabled сейчас
+        return isObserverServiceBound(context)
+    }
+
+    /**
+     * Служба есть в [AccessibilityManager.getEnabledAccessibilityServiceList]
+     * (близко к dumpsys Bound; не зависит от флага в нашем процессе).
+     */
+    fun isObserverServiceBound(context: Context): Boolean {
+        val expected = ComponentName(context, ObserverAccessibilityService::class.java)
         val am = context.getSystemService(AccessibilityManager::class.java) ?: return false
         val running = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             ?: return false
         return running.any { info ->
             val id = info.id ?: return@any false
             val cn = ComponentName.unflattenFromString(id)
-            cn == expected || id.contains(context.packageName)
+            cn == expected ||
+                (id.contains(context.packageName) && id.contains("ObserverAccessibilityService"))
         }
     }
 

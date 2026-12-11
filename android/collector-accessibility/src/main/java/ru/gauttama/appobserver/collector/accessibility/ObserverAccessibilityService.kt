@@ -26,8 +26,8 @@ import java.util.UUID
  * 2) непустой → `packageNames=null` (все на уровне ОС; Realme ломает узкий список);
  * 3) [PackageAllowlistFilter] отбрасывает всё лишнее в коде.
  *
- * Диагностика: heartbeat `serviceConnected` на каждом событии; skipped-пакеты
- * видны в bridge, если тапы идут вне allowlist (типичный Realme soak).
+ * Диагностика: heartbeat на onServiceConnected и каждом событии;
+ * UI «подключена» = processBound ∨ свежий heartbeat (см. A11yConnectionStatus).
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
@@ -39,7 +39,7 @@ class ObserverAccessibilityService : AccessibilityService() {
         AccessibilitySessionBridge.onAllowlistChanged = { packages ->
             applyPackageNames(packages)
         }
-        AccessibilitySessionBridge.markServiceConnected(true)
+        AccessibilitySessionBridge.heartbeat()
         // Текущий allowlist (могли опубликовать до connect) — не оставлять null/пустой OS «все».
         applyPackageNames(AccessibilitySessionBridge.allowlistPackages)
         AccessibilitySessionBridge.publishAllowlist(AccessibilitySessionBridge.allowlistPackages)
@@ -48,8 +48,8 @@ class ObserverAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val packageName = event.packageName?.toString()
-        // Heartbeat: служба жива в этом процессе (даже без активной сессии).
-        AccessibilitySessionBridge.markServiceConnected(true)
+        // Heartbeat даже без сессии — UI не врёт «не в процессе», пока Bound и идут события.
+        AccessibilitySessionBridge.heartbeat()
 
         val sessionId = AccessibilitySessionBridge.activeSessionId ?: return
         AccessibilitySessionBridge.recordSeen(packageName)
