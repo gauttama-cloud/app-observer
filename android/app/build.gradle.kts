@@ -18,8 +18,8 @@ android {
         versionCode = 1
         versionName = "0.1.0-debug.taps"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // VPS пользователя. После TLS смените на https://115-186-9-41.sslip.io (или свой домен).
-        buildConfigField("String", "SERVER_BASE_URL", "\"http://115.186.9.41\"")
+        // Пусто = выгрузка выкл, пока URL не задан в настройках / BuildConfig при сборке.
+        buildConfigField("String", "SERVER_BASE_URL", "\"\"")
         // Ключ не коммитим: задайте локально или на экране настроек (должен совпасть с DEVICE_SHARED_KEY).
         buildConfigField("String", "DEVICE_API_KEY", "\"\"")
     }

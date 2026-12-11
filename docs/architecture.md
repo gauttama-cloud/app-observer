@@ -127,8 +127,9 @@ POST /sessions/{id}/events
 Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 
 Выгрузка включается только при **непустых** `serverBaseUrl` **и** `deviceApiKey` (BuildConfig / экран настроек).
-По умолчанию в debug URL = `http://115.186.9.41`, ключ пустой → выгрузка **выкл**, события в Room;
-для проверки — **«Экспорт сессии»** (Share JSON). Развёртывание своего VPS: `docs/server-deploy.md`.
+По умолчанию URL и ключ **пустые** → выгрузка **выкл**, события в Room;
+для проверки — **«Экспорт сессии»** (Share JSON). Развёртывание своего VPS: `docs/server-deploy.md`
+(заказ Beget: Context `docs/beget-vps-instruction.md`).
 
 ## Сервер
 

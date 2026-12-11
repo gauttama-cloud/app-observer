@@ -2,7 +2,11 @@
 
 Сервер принимает сессии **только на ваш VPS** (не на внешний SaaS). Стек: **Docker** — Postgres (том) + Ktor + **Caddy** (авто TLS).
 
-Текущий адрес VPS: **`115.186.9.41`**.
+Рекомендуемый хостер для РФ: **Beget** (VPS Ubuntu + Docker). Как заказать и получить IP — см. инструкцию в Context проекта:
+
+[`/cursor/stores/bc-d4d83f49-d707-4e4f-9efe-d977a4eae670/docs/beget-vps-instruction.md`](/cursor/stores/bc-d4d83f49-d707-4e4f-9efe-d977a4eae670/docs/beget-vps-instruction.md)
+
+Ниже везде подставляйте свой **`<IP/домен VPS>`** (IP появится после заказа у хостера).
 
 На телефоны Ева и Маша из этой инструкции ничего ставить не нужно — только сервер и (позже) ключ в приложении.
 
@@ -12,12 +16,12 @@
 
 | Что | Зачем |
 |-----|--------|
-| SSH-доступ к VPS `115.186.9.41` | Установка Docker и запуск compose |
+| SSH-доступ к VPS `<IP VPS>` | Установка Docker и запуск compose |
 | Открытые порты **80** и **443** (ufw / панель хостера) | HTTP→HTTPS и сертификат Let's Encrypt |
-| Домен **или** запасной `sslip.io` | TLS; для голого IP Let's Encrypt обычно **не** выдаёт сертификат |
+| Домен **или** запасной `sslip.io` / `nip.io` | TLS; для голого IP Let's Encrypt обычно **не** выдаёт сертификат |
 | Сгенерированные секреты в `.env` | `POSTGRES_PASSWORD`, `DEVICE_SHARED_KEY`, `ADMIN_TOKEN` |
 
-Пока сервер на VPS **не поднят**, выгрузка с телефона некуда слать (даже если в APK уже прописан URL).
+Пока сервер на VPS **не поднят** и в приложении не заданы URL+ключ, выгрузка выключена.
 
 ---
 
@@ -25,46 +29,47 @@
 
 ### Путь A — свой домен (предпочтительно)
 
-1. Купите/возьмите домен, например `observer.example.com`.
-2. DNS **A-запись** → `115.186.9.41`.
+1. Возьмите домен, например `observer.example.com`.
+2. DNS **A-запись** → `<IP VPS>`.
 3. В `.env`: `APP_DOMAIN=observer.example.com`.
 4. В приложении URL: `https://observer.example.com`.
 
-### Путь B — без своего домена (запасной, sslip.io)
+### Путь B — без своего домена (запасной, sslip.io / nip.io)
 
 Let's Encrypt **не** рассчитан на «голый» IP. Запасной вариант — имя вида:
 
 ```text
-115-186-9-41.sslip.io
+<IP-с-точками-заменёнными-на-дефисы>.sslip.io
 ```
 
-Оно резолвится в `115.186.9.41`. В `.env`:
+Пример: IP `203.0.113.10` → `203-0-113-10.sslip.io` (резолвится в этот IP). В `.env`:
 
 ```env
-APP_DOMAIN=115-186-9-41.sslip.io
+APP_DOMAIN=<IP-с-дефисами>.sslip.io
 ```
 
 В приложении после получения сертификата:
 
 ```text
-https://115-186-9-41.sslip.io
+https://<IP-с-дефисами>.sslip.io
 ```
 
-Аналог: `115.186.9.41.nip.io` (если sslip.io недоступен).
+Аналог: `<IP VPS>.nip.io`.
 
 ### Временно — cleartext HTTP по IP (до TLS)
 
-Пока Caddy/сертификат ещё не настроены, можно проверить сервер так:
+Пока сертификат ещё не настроен, можно отладить так:
 
 ```text
-http://115.186.9.41
+http://<IP VPS>
 ```
 
 В App Observer Eva:
 
-- BuildConfig по умолчанию: `http://115.186.9.41`
-- `network_security_config` разрешает cleartext **только** для хоста `115.186.9.41`; остальной трафик — https-only
-- После TLS смените URL на `https://115-186-9-41.sslip.io` (или свой домен) на экране настроек
+- BuildConfig по умолчанию: **пустой** URL и ключ → выгрузка **выключена**
+- URL и ключ задаются на экране настроек (или BuildConfig при локальной сборке)
+- `network_security_config` по умолчанию **https-only**; для временного HTTP добавьте в XML `domain-config` с вашим `<IP/домен VPS>`
+- После TLS укажите `https://…` (домен или sslip.io)
 
 Порт **8080** наружу в prod-compose **не** публикуется — снаружи только 80/443 через Caddy.
 
@@ -73,7 +78,7 @@ http://115.186.9.41
 ## 1. Подготовка VPS
 
 ```bash
-ssh root@115.186.9.41
+ssh root@<IP VPS>
 # или ваш пользователь с sudo
 ```
 
@@ -137,7 +142,7 @@ openssl rand -hex 32   # → ADMIN_TOKEN
 Минимум в `.env`:
 
 ```env
-APP_DOMAIN=115-186-9-41.sslip.io
+APP_DOMAIN=<ваш-домен-или-sslip>
 ACME_EMAIL=you@example.com
 POSTGRES_PASSWORD=...
 DEVICE_SHARED_KEY=...
@@ -171,26 +176,26 @@ docker compose -f docker-compose.prod.yml logs -f --tail=100
 
 ## 4. Проверка curl
 
-Подставьте свой домен/sslip и ключ из `.env`.
+Подставьте свой `<IP/домен VPS>` или sslip-имя и ключ из `.env`.
 
 ### Health (без ключа)
 
 ```bash
-curl -fsS https://115-186-9-41.sslip.io/health
+curl -fsS https://<домен-или-sslip>/health
 # ожидается: {"status":"ok"}
 ```
 
-Временно по HTTP (если слушаете напрямую только на этапе отладки через временный проброс — в prod снаружи обычно HTTPS):
+Временно по HTTP (если ещё отлаживаете до TLS и добавили cleartext в NSC):
 
 ```bash
-curl -fsS http://115.186.9.41/health
+curl -fsS http://<IP VPS>/health
 ```
 
 ### Создание сессии (с ключом)
 
 ```bash
 export DEVICE_KEY='вставьте-DEVICE_SHARED_KEY'
-curl -fsS -X POST "https://115-186-9-41.sslip.io/sessions" \
+curl -fsS -X POST "https://<домен-или-sslip>/sessions" \
   -H "Content-Type: application/json" \
   -H "X-Device-Token: $DEVICE_KEY" \
   -d '{"id":"test-sess-1","targetPackage":"com.example","startedAtMs":1700000000000,"status":"ACTIVE"}'
@@ -201,7 +206,7 @@ curl -fsS -X POST "https://115-186-9-41.sslip.io/sessions" \
 ### События (идемпотентность)
 
 ```bash
-curl -fsS -X POST "https://115-186-9-41.sslip.io/sessions/test-sess-1/events" \
+curl -fsS -X POST "https://<домен-или-sslip>/sessions/test-sess-1/events" \
   -H "Content-Type: application/json" \
   -H "X-Device-Token: $DEVICE_KEY" \
   -H "Idempotency-Key: batch-1" \
@@ -213,7 +218,7 @@ curl -fsS -X POST "https://115-186-9-41.sslip.io/sessions/test-sess-1/events" \
 ### Админ
 
 ```bash
-curl -fsS "https://115-186-9-41.sslip.io/admin/ai-analysis" \
+curl -fsS "https://<домен-или-sslip>/admin/ai-analysis" \
   -H "X-Admin-Token: $ADMIN_TOKEN"
 ```
 
@@ -223,8 +228,8 @@ curl -fsS "https://115-186-9-41.sslip.io/admin/ai-analysis" \
 
 1. На VPS задайте `DEVICE_SHARED_KEY` в `.env` и перезапустите stack при смене ключа.
 2. В приложении: **Выгрузка на свой сервер** → URL + тот же ключ → **Сохранить сервер**.
-3. По умолчанию в debug BuildConfig URL = `http://115.186.9.41`, ключ пустой → выгрузка **выключена**, пока ключ не задан.
-4. После TLS смените URL на `https://115-186-9-41.sslip.io` (или свой домен).
+3. По умолчанию BuildConfig URL и ключ **пустые** → выгрузка **выключена**, пока оба не заданы.
+4. Предпочтительно HTTPS (`https://<домен>` или sslip.io). Для временного HTTP добавьте хост в `network_security_config`.
 5. Выгрузка идёт **только** на этот адрес, по любой сети с учётом дневного mobile-бюджета.
 
 ---
@@ -274,7 +279,7 @@ docker compose up -d
 
 | Симптом | Что проверить |
 |---------|----------------|
-| Caddy не выдаёт сертификат | DNS A / sslip резолвится в `115.186.9.41`; порты 80/443 открыты снаружи |
+| Caddy не выдаёт сертификат | DNS A / sslip резолвится в `<IP VPS>`; порты 80/443 открыты снаружи |
 | `401` на `/sessions` | `X-Device-Token` = `DEVICE_SHARED_KEY` (или токен из `DEVICE_ALLOWED_TOKENS`) |
-| Приложение не шлёт данные | Задан ключ на экране настроек; URL без хвостового `/` |
-| Cleartext blocked | Для IP нужен `network_security_config` (уже в APK для `115.186.9.41`); для https-домена cleartext не нужен |
+| Приложение не шлёт данные | Заданы URL **и** ключ на экране настроек; URL без хвостового `/` |
+| Cleartext blocked | По умолчанию https-only; для HTTP добавьте `<IP/домен VPS>` в `network_security_config` |

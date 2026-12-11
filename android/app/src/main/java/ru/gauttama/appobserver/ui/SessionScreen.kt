@@ -198,7 +198,7 @@ fun SessionScreen(
                     .padding(vertical = 4.dp),
                 singleLine = true,
                 label = { Text("URL сервера") },
-                placeholder = { Text("http://115.186.9.41") },
+                placeholder = { Text("https://<IP-или-домен-VPS>") },
             )
             OutlinedTextField(
                 value = state.deviceApiKey,

@@ -9,7 +9,7 @@ class UploadConstraintsTest {
     @Test
     fun `upload disabled without url or key`() {
         assertFalse(UploadConstraints().isServerConfigured)
-        assertFalse(UploadConstraints(serverBaseUrl = "http://115.186.9.41").isServerConfigured)
+        assertFalse(UploadConstraints(serverBaseUrl = "https://observer.example.com").isServerConfigured)
         assertFalse(UploadConstraints(deviceApiKey = "secret").isServerConfigured)
     }
 
@@ -17,7 +17,7 @@ class UploadConstraintsTest {
     fun `upload enabled when url and key set`() {
         assertTrue(
             UploadConstraints(
-                serverBaseUrl = "http://115.186.9.41",
+                serverBaseUrl = "https://observer.example.com",
                 deviceApiKey = "secret",
             ).isServerConfigured,
         )
