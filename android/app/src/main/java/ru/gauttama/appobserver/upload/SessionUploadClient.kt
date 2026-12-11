@@ -17,6 +17,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * Клиент выгрузки. Пачки сжимаются gzip; заголовок идемпотентности и анонимный device token.
+ * @return число байт тела запроса (для учёта мобильного бюджета).
  */
 class SessionUploadClient(
     private val httpClient: HttpClient,
@@ -37,25 +38,24 @@ class SessionUploadClient(
         events: List<ObserverEvent>,
         deviceToken: String,
         gzip: Boolean,
-    ) {
+    ): Long {
         val batchId = UUID.nameUUIDFromBytes(
             (sessionId + ":" + events.joinToString(",") { it.id }).toByteArray(),
         ).toString()
         val payload = EventsBatch(events = events, batchId = batchId)
         val bodyText = json.encodeToString(payload)
+        val bodyBytes = if (gzip) gzipBytes(bodyText) else bodyText.toByteArray(Charsets.UTF_8)
 
         httpClient.post("$baseUrl/sessions/$sessionId/events") {
             header(HEADER_DEVICE, deviceToken)
             header(HEADER_IDEMPOTENCY, batchId)
             if (gzip) {
                 header("Content-Encoding", "gzip")
-                contentType(ContentType.Application.Json)
-                setBody(gzipBytes(bodyText))
-            } else {
-                contentType(ContentType.Application.Json)
-                setBody(payload)
             }
+            contentType(ContentType.Application.Json)
+            setBody(bodyBytes)
         }
+        return bodyBytes.size.toLong()
     }
 
     private fun gzipBytes(text: String): ByteArray {

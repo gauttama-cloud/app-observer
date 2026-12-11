@@ -165,7 +165,7 @@ class SessionViewModel @Inject constructor(
         _state.update {
             it.copy(
                 isRecording = false,
-                statusMessage = "Сессия остановлена. Выгрузка по Wi‑Fi/зарядке.",
+                statusMessage = "Сессия остановлена. Выгрузка по сети (Wi‑Fi предпочтителен, mobile с лимитом МБ).",
             )
         }
         if (sessionId != null) {
@@ -205,7 +205,8 @@ class SessionViewModel @Inject constructor(
     }
 
     private fun enqueueUpload(sessionId: String) {
-        val networkType = if (uploadConstraints.requireWifi) {
+        // По умолчанию любая сеть; Wi‑Fi-only только если явно включено.
+        val networkType = if (uploadConstraints.requireWifiOnly) {
             NetworkType.UNMETERED
         } else {
             NetworkType.CONNECTED

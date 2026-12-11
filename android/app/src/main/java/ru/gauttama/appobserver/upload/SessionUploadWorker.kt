@@ -7,11 +7,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.EventRepository
 
 /**
- * Пакетная выгрузка с учётом ограничений сети/зарядки (задаются в WorkRequest)
- * и gzip на стороне клиента.
+ * Пакетная выгрузка: любая сеть по умолчанию; на мобильной — дневной бюджет МБ,
+ * увеличенный batch и обязательный gzip.
  */
 @HiltWorker
 class SessionUploadWorker @AssistedInject constructor(
@@ -19,22 +20,52 @@ class SessionUploadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val repository: EventRepository,
     private val uploadClient: SessionUploadClient,
+    private val uploadConstraints: UploadConstraints,
+    private val mobileTrafficBudget: MobileTrafficBudget,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
         val deviceToken = inputData.getString(KEY_DEVICE_TOKEN).orEmpty()
-        val gzip = inputData.getBoolean(KEY_GZIP, true)
+        val gzip = inputData.getBoolean(KEY_GZIP, uploadConstraints.gzip)
+
         return try {
             repository.enforceBudgets()
-            val events = repository.listEvents(sessionId)
-            uploadClient.uploadEvents(
+            val kind = applicationContext.currentNetworkKind()
+            if (kind == NetworkKind.NONE) return Result.retry()
+
+            if (kind == NetworkKind.MOBILE) {
+                if (!uploadConstraints.allowMobile || uploadConstraints.requireWifiOnly) {
+                    Log.i(TAG, "Мобильная сеть запрещена настройками — откладываем")
+                    return Result.retry()
+                }
+                if (mobileTrafficBudget.remainingBytes(uploadConstraints.dailyMobileBudgetMb) <= 0L) {
+                    Log.i(TAG, "Дневной бюджет мобильного трафика исчерпан")
+                    return Result.retry()
+                }
+            }
+
+            val batchSize = when (kind) {
+                NetworkKind.MOBILE -> uploadConstraints.mobileBatchSize
+                else -> uploadConstraints.wifiBatchSize
+            }
+            val events = repository.listEventsLimited(sessionId, batchSize)
+            if (events.isEmpty()) return Result.success()
+
+            val useGzip = gzip || kind == NetworkKind.MOBILE
+            val uploadedBytes = uploadClient.uploadEvents(
                 sessionId = sessionId,
                 events = events,
                 deviceToken = deviceToken,
-                gzip = gzip,
+                gzip = useGzip,
             )
-            Log.i(TAG, "Выгружено ${events.size} событий сессии $sessionId (gzip=$gzip)")
+            if (kind == NetworkKind.MOBILE) {
+                mobileTrafficBudget.recordUpload(uploadedBytes)
+            }
+            Log.i(
+                TAG,
+                "Выгружено ${events.size} событий ($kind, gzip=$useGzip, ~${uploadedBytes}B)",
+            )
             Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка выгрузки сессии $sessionId", e)

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ru.gauttama.appobserver.core.model.BufferBudgets
 import ru.gauttama.appobserver.core.model.ObserverEvent
+import ru.gauttama.appobserver.core.model.PiiMasker
 import ru.gauttama.appobserver.core.model.SessionInfo
 
 class EventRepository(
@@ -11,8 +12,13 @@ class EventRepository(
     private val sessionDao: SessionDao,
     private val budgets: BufferBudgets = BufferBudgets(),
 ) {
+    /**
+     * Единственная точка записи события: маскирование **до** Room
+     * (приоритет выше throttle/выгрузки на вызывающей стороне тоже соблюдается).
+     */
     suspend fun appendEvent(event: ObserverEvent) {
-        eventDao.insert(EventEntity.fromDomain(event))
+        val sanitized = event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+        eventDao.insert(EventEntity.fromDomain(sanitized))
         enforceBudgets()
     }
 
@@ -21,6 +27,9 @@ class EventRepository(
 
     suspend fun listEvents(sessionId: String): List<ObserverEvent> =
         eventDao.listBySession(sessionId).map { it.toDomain() }
+
+    suspend fun listEventsLimited(sessionId: String, limit: Int): List<ObserverEvent> =
+        listEvents(sessionId).take(limit)
 
     suspend fun upsertSession(session: SessionInfo) {
         sessionDao.upsert(SessionEntity.fromDomain(session))
@@ -38,7 +47,6 @@ class EventRepository(
         sessionDao.deleteAll()
     }
 
-    /** TTL + лимит размера буфера. */
     suspend fun enforceBudgets(nowMs: Long = System.currentTimeMillis()) {
         eventDao.deleteOlderThan(nowMs - budgets.ttlMs)
         val total = eventDao.countAll()
@@ -47,4 +55,3 @@ class EventRepository(
         }
     }
 }
-
