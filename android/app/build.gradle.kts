@@ -18,9 +18,8 @@ android {
         versionCode = 1
         versionName = "0.1.0-debug.taps"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Пусто = выгрузка выкл, пока URL не задан в настройках / BuildConfig при сборке.
-        buildConfigField("String", "SERVER_BASE_URL", "\"\"")
-        // Ключ не коммитим: задайте локально или на экране настроек (должен совпасть с DEVICE_SHARED_KEY).
+        // Beget VPS. Ключ — только на экране настроек / локально (совпасть с DEVICE_SHARED_KEY на сервере).
+        buildConfigField("String", "SERVER_BASE_URL", "\"http://45.67.59.150\"")
         buildConfigField("String", "DEVICE_API_KEY", "\"\"")
     }
 

@@ -14,10 +14,11 @@ import ru.gauttama.appobserver.core.storage.ObserverDatabase
 import ru.gauttama.appobserver.privacy.ConsentStore
 
 /**
- * Пакетная выгрузка: любая сеть по умолчанию; на мобильной — дневной бюджет МБ,
- * увеличенный batch и обязательный gzip.
- * При создании сессии на сервер передаётся `aiAnalysisOptIn` из согласия.
- * Адрес и ключ — только с настроек/BuildConfig пользователя (свой сервер).
+ * Пакетная выгрузка **всех** локальных событий сессии (включая latency/метрики и
+ * sync-поля timestampMs / elapsedRealtimeNanos / seq / operatorActionId).
+ * Любая сеть; на mobile — дневной бюджет МБ, больший batch и gzip.
+ * Очередь и повторы — WorkManager (exponential backoff).
+ * Адрес и ключ — настройки/BuildConfig (свой сервер).
  */
 @HiltWorker
 class SessionUploadWorker @AssistedInject constructor(

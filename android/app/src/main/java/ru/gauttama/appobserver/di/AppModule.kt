@@ -46,7 +46,8 @@ object AppModule {
         requireWifiOnly = false,
         allowMobile = true,
         preferWifi = true,
-        requireCharging = true,
+        // Выгрузка всех логов (сессии/события/метрики) не ждёт зарядку — WorkManager + retries.
+        requireCharging = false,
         gzip = true,
         dailyMobileBudgetMb = 50,
     )
