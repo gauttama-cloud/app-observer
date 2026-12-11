@@ -5,6 +5,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import kotlinx.serialization.Serializable
+import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.upload.SessionUploadClient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,10 +17,12 @@ import javax.inject.Singleton
 @Singleton
 class RemoteConfigClient @Inject constructor(
     private val httpClient: HttpClient,
+    uploadConstraints: UploadConstraints,
 ) {
-    var baseUrl: String = SessionUploadClient.DEFAULT_BASE_URL
+    var baseUrl: String = uploadConstraints.serverBaseUrl
 
     suspend fun fetchSuggestedAllowlist(deviceToken: String): Map<String, String> {
+        if (baseUrl.isBlank()) return emptyMap()
         val dto = httpClient.get("$baseUrl/config") {
             header(SessionUploadClient.HEADER_DEVICE, deviceToken)
         }.body<ObserverConfigDto>()

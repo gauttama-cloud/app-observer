@@ -123,6 +123,8 @@ POST /sessions/{id}/events
 
 Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 
+Если `UploadConstraints.serverBaseUrl` пуст (по умолчанию), сетевая выгрузка **не ставится** и не падает: события остаются в Room; для проверки на устройстве — **«Экспорт сессии»** (Share JSON). См. `docs/testing-on-device.md`.
+
 ## Сервер
 
 Ktor + PostgreSQL. **Kafka не подключена**; `EventQueue` → `EventSink` → Postgres.

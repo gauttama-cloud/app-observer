@@ -36,7 +36,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideUploadConstraints(): UploadConstraints = UploadConstraints()
+    fun provideUploadConstraints(): UploadConstraints = UploadConstraints(
+        // Пусто = offline/debug: события только в Room + экспорт Share.
+        serverBaseUrl = "",
+    )
 
     @Provides
     @Singleton
@@ -55,6 +58,7 @@ object AppModule {
     fun provideJson(): Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        prettyPrint = true
     }
 
     @Provides
@@ -65,8 +69,16 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideUploadClient(httpClient: HttpClient, json: Json): SessionUploadClient =
-        SessionUploadClient(httpClient, json)
+    fun provideUploadClient(
+        httpClient: HttpClient,
+        json: Json,
+        uploadConstraints: UploadConstraints,
+    ): SessionUploadClient =
+        SessionUploadClient(
+            httpClient = httpClient,
+            json = json,
+            baseUrl = uploadConstraints.serverBaseUrl,
+        )
 
     @Provides
     @Singleton

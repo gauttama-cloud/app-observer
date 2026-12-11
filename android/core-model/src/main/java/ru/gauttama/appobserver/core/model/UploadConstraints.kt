@@ -8,6 +8,11 @@ package ru.gauttama.appobserver.core.model
  * и увеличенный размер пачки (меньше частых запросов).
  */
 data class UploadConstraints(
+    /**
+     * Базовый URL сервера. Пустая строка = сервер не настроен:
+     * сетевая выгрузка пропускается, события остаются в локальном буфере.
+     */
+    val serverBaseUrl: String = "",
     /** Если true — только UNMETERED (Wi‑Fi). По умолчанию false = любая сеть. */
     val requireWifiOnly: Boolean = false,
     /** Разрешить выгрузку по мобильной сети (при requireWifiOnly=false). */
@@ -26,6 +31,10 @@ data class UploadConstraints(
     val maxBackoffSeconds: Long = 3_600,
     val maxAttempts: Int = 8,
 ) {
+    /** Сервер задан и выгрузка по сети разрешена. */
+    val isServerConfigured: Boolean
+        get() = serverBaseUrl.isNotBlank()
+
     /** @deprecated используйте [requireWifiOnly] */
     val requireWifi: Boolean get() = requireWifiOnly
 }

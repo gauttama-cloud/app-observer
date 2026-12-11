@@ -30,6 +30,7 @@ import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
+import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
 import ru.gauttama.appobserver.session.SessionRecordingService
@@ -51,6 +52,7 @@ data class SessionUiState(
     val screenCaptureEnabled: Boolean = false,
     val voiceEnabled: Boolean = false,
     val showConsent: Boolean = true,
+    val serverConfigured: Boolean = false,
 ) {
     val filteredApps: List<LaunchableApp>
         get() {
@@ -83,9 +85,12 @@ class SessionViewModel @Inject constructor(
     private val deviceIdentity: DeviceIdentity,
     private val uploadConstraints: UploadConstraints,
     private val remoteConfigClient: RemoteConfigClient,
+    private val sessionExporter: SessionExporter,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(SessionUiState())
+    private val _state = MutableStateFlow(
+        SessionUiState(serverConfigured = uploadConstraints.isServerConfigured),
+    )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
     val allowlistFlow = allowlistRepository.observeAllowlist()
@@ -248,14 +253,43 @@ class SessionViewModel @Inject constructor(
         val sessionId = _state.value.sessionId
         SessionRecordingService.stop(context)
         mediaProjectionStub.stop()
+        val uploadHint = if (uploadConstraints.isServerConfigured) {
+            "Выгрузка по сети поставлена в очередь."
+        } else {
+            "Сервер не настроен — события в буфере. Используйте «Экспорт сессии»."
+        }
         _state.update {
             it.copy(
                 isRecording = false,
-                statusMessage = "Сессия остановлена. Цели: ${it.selectedAppsSummary}. Выгрузка по сети.",
+                statusMessage = "Сессия остановлена. Цели: ${it.selectedAppsSummary}. $uploadHint",
             )
         }
         if (sessionId != null) {
             enqueueUpload(sessionId)
+        }
+    }
+
+    /** Share JSON журнала (уже замаскированного) для проверки без сервера. */
+    fun exportSessionAsync(onReady: (Intent?) -> Unit) {
+        val sessionId = _state.value.sessionId
+        if (sessionId == null) {
+            _state.update { it.copy(statusMessage = "Нет сессии для экспорта") }
+            onReady(null)
+            return
+        }
+        viewModelScope.launch {
+            val events = repository.listEvents(sessionId)
+            val intent = sessionExporter.createShareIntent(
+                context = context,
+                sessionId = sessionId,
+                events = events,
+                allowlist = _state.value.allowlist,
+                allowlistLabels = _state.value.allowlistLabels,
+            )
+            _state.update {
+                it.copy(statusMessage = "Экспорт: ${events.size} событий (замаскированный JSON)")
+            }
+            onReady(Intent.createChooser(intent, "Экспорт сессии"))
         }
     }
 
@@ -291,6 +325,10 @@ class SessionViewModel @Inject constructor(
     }
 
     private fun enqueueUpload(sessionId: String) {
+        if (!uploadConstraints.isServerConfigured) {
+            Log.i(TAG, "Сервер не настроен — сетевая выгрузка не ставится, буфер сохранён")
+            return
+        }
         val networkType = if (uploadConstraints.requireWifiOnly) {
             NetworkType.UNMETERED
         } else {

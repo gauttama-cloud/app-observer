@@ -31,6 +31,13 @@ class SessionUploadWorker @AssistedInject constructor(
 
         return try {
             repository.enforceBudgets()
+
+            // Сервер не настроен: не падаем, события остаются в Room.
+            if (!uploadConstraints.isServerConfigured || !uploadClient.isConfigured) {
+                Log.i(TAG, "Сервер не настроен — выгрузка пропущена, буфер сохранён ($sessionId)")
+                return Result.success()
+            }
+
             val kind = applicationContext.currentNetworkKind()
             if (kind == NetworkKind.NONE) return Result.retry()
 

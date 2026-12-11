@@ -33,8 +33,9 @@ docker compose up -d
 
 ## Документация
 
-- [Архитектура](docs/architecture.md) — согласие, throttle, выгрузка, риски Play, EventQueue
+- [Архитектура](docs/architecture.md) — согласие, allowlist, throttle, выгрузка, EventQueue
+- [Тест на телефоне](docs/testing-on-device.md) — установка debug APK, Accessibility, экспорт сессии
 
 ## CI
 
-GitHub Actions: `:app:assembleDebug` + `server` `./gradlew build`.
+GitHub Actions: assembleDebug + тесты + pre-release `v0.1.0-debug.N` с `app-observer-debug.apk`.

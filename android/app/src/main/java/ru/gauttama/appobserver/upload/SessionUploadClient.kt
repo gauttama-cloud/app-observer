@@ -22,9 +22,12 @@ import java.util.zip.GZIPOutputStream
 class SessionUploadClient(
     private val httpClient: HttpClient,
     private val json: Json,
-    var baseUrl: String = DEFAULT_BASE_URL,
+    var baseUrl: String = "",
 ) {
+    val isConfigured: Boolean get() = baseUrl.isNotBlank()
+
     suspend fun createSession(session: SessionInfo, deviceToken: String) {
+        require(isConfigured) { "server base URL not configured" }
         httpClient.post("$baseUrl/sessions") {
             contentType(ContentType.Application.Json)
             header(HEADER_DEVICE, deviceToken)
@@ -39,6 +42,7 @@ class SessionUploadClient(
         deviceToken: String,
         gzip: Boolean,
     ): Long {
+        require(isConfigured) { "server base URL not configured" }
         val batchId = UUID.nameUUIDFromBytes(
             (sessionId + ":" + events.joinToString(",") { it.id }).toByteArray(),
         ).toString()
@@ -73,6 +77,7 @@ class SessionUploadClient(
     )
 
     companion object {
+        /** Эмулятор → host; на устройстве задайте через [UploadConstraints.serverBaseUrl]. */
         const val DEFAULT_BASE_URL = "http://10.0.2.2:8080"
         const val HEADER_DEVICE = "X-Device-Token"
         const val HEADER_IDEMPOTENCY = "Idempotency-Key"

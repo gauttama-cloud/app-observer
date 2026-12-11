@@ -1,9 +1,9 @@
 package ru.gauttama.appobserver.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -64,11 +64,25 @@ fun SessionScreen(
                 text = "Сбор только из выбранных приложений (allowlist). Пустой список = тишина.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(text = state.statusMessage, style = MaterialTheme.typography.bodySmall)
+
             Text(
-                text = "Выбрано: ${state.selectedAppsSummary}",
+                text = "События: ${state.eventCount}",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "Цели (${state.allowlist.size}): ${state.selectedAppsSummary}",
                 style = MaterialTheme.typography.labelLarge,
             )
+            Text(
+                text = if (state.serverConfigured) {
+                    "Сервер: настроен"
+                } else {
+                    "Сервер: не настроен (буфер локальный + экспорт)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(text = state.statusMessage, style = MaterialTheme.typography.bodySmall)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -97,6 +111,19 @@ fun SessionScreen(
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                 ) { Text("Accessibility") }
+                OutlinedButton(
+                    onClick = {
+                        viewModel.exportSessionAsync { intent ->
+                            if (intent != null) {
+                                context.startActivity(intent)
+                            }
+                        }
+                    },
+                    enabled = state.sessionId != null,
+                ) { Text("Экспорт сессии") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         mediaProjectionLauncher.launch(viewModel.createMediaProjectionIntent())
