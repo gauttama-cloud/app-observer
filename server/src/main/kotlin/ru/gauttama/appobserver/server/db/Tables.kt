@@ -13,6 +13,8 @@ object SessionsTable : Table("sessions") {
     val endedAtMs = long("ended_at_ms").nullable()
     val status = varchar("status", 32)
     val deviceToken = varchar("device_token", 64).nullable()
+    /** Opt-in пользователя на ИИ-анализ (с экрана согласия Android). По умолчанию выкл. */
+    val aiAnalysisOptIn = bool("ai_analysis_opt_in").default(false)
 
     override val primaryKey = PrimaryKey(id)
 }

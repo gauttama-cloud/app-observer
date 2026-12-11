@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop, "feature/**"]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, "feature/**"]
 
 # Разделяем push и pull_request, чтобы взаимно не отменять друг друга.
 concurrency:

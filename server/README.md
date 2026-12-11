@@ -1,6 +1,6 @@
 # Сервер app-observer
 
-Ktor-приложение для приёма сессий и событий журнала.
+Ktor-приложение для приёма сессий/событий и опционального ИИ-анализа статистики.
 
 ## Запуск локально
 
@@ -15,9 +15,32 @@ docker compose up -d
 
 ## API
 
-- `POST /sessions` — создать сессию (`X-Device-Token` — анонимный хэш устройства)
-- `POST /sessions/{id}/events` — пачка через `EventQueue` → `EventSink` (по умолчанию PostgreSQL); `Idempotency-Key` / `batchId`
+- `POST /sessions` — создать сессию (`X-Device-Token`, поле `aiAnalysisOptIn`)
+- `POST /sessions/{id}/events` — пачка через `EventQueue` → `EventSink`; `Idempotency-Key` / `batchId`
 - `GET /sessions` / `GET /sessions/{id}`
+- `GET /analysis/sessions/{id}` — резюме сессии (агрегаты → LLM)
+- `GET /analysis/report?package=&from=&to=` — отчёт по пакету за период
+- `GET|POST /admin/ai-analysis` — глобальный тумблер (`{"enabled":true|false}`)
+- `GET /admin/ai-budget` — дневной бюджет токенов
+
+Админ-эндпоинты: заголовок `X-Admin-Token` = `ADMIN_TOKEN` (если env задан).
+
+## ИИ-анализ
+
+| Env | По умолчанию | Смысл |
+|-----|--------------|--------|
+| `AI_ANALYSIS_ENABLED` | `false` | Глобальный тумблер |
+| `LLM_PROVIDER` | `openai` | `openai` / `anthropic` / `mock` |
+| `OPENAI_API_KEY` / `LLM_API_KEY` | — | Ключ OpenAI-совместимого API |
+| `ANTHROPIC_API_KEY` | — | Ключ Anthropic |
+| `AI_MAX_TOKENS_PER_REQUEST` | `4096` | Лимит на запрос |
+| `AI_DAILY_TOKEN_BUDGET` | `200000` | Дневной бюджет токенов |
+| `AI_DAILY_REQUEST_BUDGET` | `200` | Дневной лимит запросов |
+| `AI_ANALYSIS_BATCH_SIZE` | `5` | Размер батча фоновой задачи |
+| `AI_ANALYSIS_POLL_MS` | `60000` | Интервал воркера |
+
+При выключенном глобальном тумблере или `aiAnalysisOptIn=false` вызовы LLM **не выполняются**.
+Перед отправкой — повторное маскирование и детектор сырого ПДн (блок + лог без значений).
 
 Rate limit: in-memory по `X-Device-Token` (каркас).
 

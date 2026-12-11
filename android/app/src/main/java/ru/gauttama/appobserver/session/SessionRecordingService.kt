@@ -102,12 +102,14 @@ class SessionRecordingService : Service() {
                 stopSelf()
                 return@launch
             }
+            val consent = consentStore.read()
             repository.upsertSession(
                 SessionInfo(
                     id = sessionId,
                     targetPackage = packages.sorted().joinToString(","),
                     startedAtMs = System.currentTimeMillis(),
                     status = SessionStatus.ACTIVE,
+                    aiAnalysisOptIn = consent.aiAnalysisOptIn,
                 ),
             )
             repository.appendEvent(

@@ -12,19 +12,37 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
 import io.ktor.util.AttributeKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.slf4j.event.Level
+import ru.gauttama.appobserver.server.ai.AiAnalysisToggle
+import ru.gauttama.appobserver.server.ai.AnalysisCache
+import ru.gauttama.appobserver.server.ai.AnalysisService
+import ru.gauttama.appobserver.server.ai.AnalysisWorker
+import ru.gauttama.appobserver.server.ai.LlmProvider
+import ru.gauttama.appobserver.server.ai.LlmProviderFactory
+import ru.gauttama.appobserver.server.ai.MockLlmProvider
+import ru.gauttama.appobserver.server.ai.SafeLlmGateway
+import ru.gauttama.appobserver.server.ai.TokenBudget
 import ru.gauttama.appobserver.server.db.DatabaseFactory
 import ru.gauttama.appobserver.server.ingress.EventQueue
 import ru.gauttama.appobserver.server.ingress.PostgresEventQueue
+import ru.gauttama.appobserver.server.routes.ForbiddenException
 import ru.gauttama.appobserver.server.routes.TooManyRequestsException
+import ru.gauttama.appobserver.server.routes.adminRoutes
+import ru.gauttama.appobserver.server.routes.analysisRoutes
 import ru.gauttama.appobserver.server.routes.configRoutes
 import ru.gauttama.appobserver.server.routes.sessionRoutes
 import ru.gauttama.appobserver.server.security.RateLimiter
 
 val EventQueueKey = AttributeKey<EventQueue>("EventQueue")
 val RateLimiterKey = AttributeKey<RateLimiter>("RateLimiter")
+val AiToggleKey = AttributeKey<AiAnalysisToggle>("AiAnalysisToggle")
+val AnalysisServiceKey = AttributeKey<AnalysisService>("AnalysisService")
+val TokenBudgetKey = AttributeKey<TokenBudget>("TokenBudget")
 
 @Serializable
 data class ErrorMessage(val error: String)
@@ -39,6 +57,10 @@ fun Application.module(
     testing: Boolean = false,
     eventQueue: EventQueue = PostgresEventQueue(),
     rateLimiter: RateLimiter = RateLimiter(),
+    aiToggle: AiAnalysisToggle = AiAnalysisToggle(),
+    llmProvider: LlmProvider? = null,
+    tokenBudget: TokenBudget = TokenBudget(),
+    startAnalysisWorker: Boolean = !testing,
 ) {
     install(CallLogging) {
         level = Level.INFO
@@ -62,17 +84,53 @@ fun Application.module(
         exception<TooManyRequestsException> { call, cause ->
             call.respond(HttpStatusCode.TooManyRequests, ErrorMessage(cause.message ?: "rate limit"))
         }
+        exception<ForbiddenException> { call, cause ->
+            call.respond(HttpStatusCode.Forbidden, ErrorMessage(cause.message ?: "forbidden"))
+        }
         exception<Throwable> { call, cause ->
             call.application.environment.log.error("Unhandled error", cause)
             call.respond(HttpStatusCode.InternalServerError, ErrorMessage(cause.message ?: "internal error"))
         }
     }
 
+    val provider = llmProvider ?: if (testing) {
+        MockLlmProvider()
+    } else {
+        runCatching { LlmProviderFactory.createFromEnv() }
+            .getOrElse {
+                environment.log.warn(
+                    "LLM провайдер недоступен ({}), используем mock до настройки ключей",
+                    it.message,
+                )
+                MockLlmProvider()
+            }
+    }
+    val budget = tokenBudget
+    val gateway = SafeLlmGateway(
+        provider = provider,
+        toggle = aiToggle,
+        budget = budget,
+        cache = AnalysisCache(),
+    )
+    val analysisService = AnalysisService(gateway = gateway, toggle = aiToggle)
+
     attributes.put(EventQueueKey, eventQueue)
     attributes.put(RateLimiterKey, rateLimiter)
+    attributes.put(AiToggleKey, aiToggle)
+    attributes.put(AnalysisServiceKey, analysisService)
+    attributes.put(TokenBudgetKey, budget)
+
     DatabaseFactory.init(testing = testing)
+
+    if (startAnalysisWorker) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        AnalysisWorker(analysisService, aiToggle).start(scope)
+    }
+
     routing {
         configRoutes()
         sessionRoutes()
+        analysisRoutes()
+        adminRoutes()
     }
 }

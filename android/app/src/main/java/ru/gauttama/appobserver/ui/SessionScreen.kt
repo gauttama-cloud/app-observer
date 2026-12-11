@@ -106,6 +106,25 @@ fun SessionScreen(
                 onRevoke = viewModel::revokeConsentAndDelete,
             )
 
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("ИИ-анализ статистики", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "По умолчанию выкл. При выключении данные не уходят в облачную модель.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = state.aiAnalysisOptIn,
+                    onCheckedChange = viewModel::setAiAnalysisOptIn,
+                )
+            }
+
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchQueryChange,

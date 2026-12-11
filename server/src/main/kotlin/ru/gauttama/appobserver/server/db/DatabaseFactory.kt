@@ -43,6 +43,7 @@ object DatabaseFactory {
                 SessionsTable,
                 EventsTable,
                 IdempotencyTable,
+                AnalysisResultsTable,
             )
         }
     }
