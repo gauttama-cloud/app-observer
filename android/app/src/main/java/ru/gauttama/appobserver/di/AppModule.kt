@@ -15,6 +15,7 @@ import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
 import ru.gauttama.appobserver.core.model.BufferBudgets
 import ru.gauttama.appobserver.core.model.UploadConstraints
+import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.core.storage.ObserverDatabase
 import ru.gauttama.appobserver.upload.SessionUploadClient
@@ -43,6 +44,11 @@ object AppModule {
         db: ObserverDatabase,
         budgets: BufferBudgets,
     ): EventRepository = EventRepository(db.eventDao(), db.sessionDao(), budgets)
+
+    @Provides
+    @Singleton
+    fun provideAllowlistRepository(db: ObserverDatabase): AllowlistRepository =
+        AllowlistRepository(db.allowlistDao())
 
     @Provides
     @Singleton

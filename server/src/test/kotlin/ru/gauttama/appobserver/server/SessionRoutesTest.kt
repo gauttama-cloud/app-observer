@@ -80,5 +80,11 @@ class SessionRoutesTest {
         }
         assertEquals(HttpStatusCode.OK, listResponse.status)
         assertTrue(listResponse.bodyAsText().contains("sess-1"))
+
+        val configResponse = client.get("/config") {
+            header("X-Device-Token", "dev-token-abc")
+        }
+        assertEquals(HttpStatusCode.OK, configResponse.status)
+        assertTrue(configResponse.bodyAsText().contains("suggestedPackages"))
     }
 }

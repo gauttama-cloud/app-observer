@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.MainActivity
@@ -28,9 +30,9 @@ import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.EventThrottler
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.PasswordMasker
-import ru.gauttama.appobserver.core.model.PiiMasker
 import ru.gauttama.appobserver.core.model.SessionInfo
 import ru.gauttama.appobserver.core.model.SessionStatus
+import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.privacy.ConsentStore
 import java.util.UUID
@@ -38,13 +40,16 @@ import javax.inject.Inject
 
 /**
  * Минимальный foreground-сервис журнала (не запись экрана/звука).
- * Уведомление — низкий приоритет, без шума.
+ * События принимаются только из allowlist (см. AccessibilityService).
  */
 @AndroidEntryPoint
 class SessionRecordingService : Service() {
 
     @Inject
     lateinit var repository: EventRepository
+
+    @Inject
+    lateinit var allowlistRepository: AllowlistRepository
 
     @Inject
     lateinit var consentStore: ConsentStore
@@ -69,7 +74,7 @@ class SessionRecordingService : Service() {
         }
 
         val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString()
-        val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
+        val allowlist = intent.getStringArrayListExtra(EXTRA_ALLOWLIST)?.toSet().orEmpty()
 
         ensureChannel()
         val notification = buildQuietNotification()
@@ -83,18 +88,24 @@ class SessionRecordingService : Service() {
         val sink = EventSink { event ->
             val fingerprint = "${event.type}|${event.payloadJson.hashCode()}"
             if (!throttler.shouldAccept(event.type, fingerprint, event.timestampMs)) return@EventSink
-            val maskedPayload = PiiMasker.maskText(event.payloadJson) ?: event.payloadJson
-            repository.appendEvent(event.copy(payloadJson = maskedPayload))
+            // Маскирование выполняется в EventRepository.appendEvent (до Room)
+            repository.appendEvent(event)
         }
         AccessibilitySessionBridge.activeSessionId = sessionId
-        AccessibilitySessionBridge.targetPackage = targetPackage
+        AccessibilitySessionBridge.publishAllowlist(allowlist)
         AccessibilitySessionBridge.eventSink = sink
 
         scope.launch {
+            val packages = allowlist.ifEmpty { allowlistRepository.getPackageNames() }
+            AccessibilitySessionBridge.publishAllowlist(packages)
+            if (packages.isEmpty()) {
+                stopSelf()
+                return@launch
+            }
             repository.upsertSession(
                 SessionInfo(
                     id = sessionId,
-                    targetPackage = targetPackage,
+                    targetPackage = packages.sorted().joinToString(","),
                     startedAtMs = System.currentTimeMillis(),
                     status = SessionStatus.ACTIVE,
                 ),
@@ -107,7 +118,7 @@ class SessionRecordingService : Service() {
                     source = EventSource.SYSTEM,
                     type = "session_started",
                     payloadJson = buildJsonObject {
-                        put("targetPackage", targetPackage)
+                        put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
                         put("passwordMask", PasswordMasker.MASK)
                     }.toString(),
                 ),
@@ -118,7 +129,6 @@ class SessionRecordingService : Service() {
     private fun stopSession() {
         val sessionId = AccessibilitySessionBridge.activeSessionId
         AccessibilitySessionBridge.activeSessionId = null
-        AccessibilitySessionBridge.targetPackage = null
         AccessibilitySessionBridge.eventSink = null
 
         if (sessionId != null) {
@@ -184,15 +194,15 @@ class SessionRecordingService : Service() {
         const val ACTION_START = "ru.gauttama.appobserver.action.START_SESSION"
         const val ACTION_STOP = "ru.gauttama.appobserver.action.STOP_SESSION"
         const val EXTRA_SESSION_ID = "session_id"
-        const val EXTRA_TARGET_PACKAGE = "target_package"
+        const val EXTRA_ALLOWLIST = "allowlist"
         private const val CHANNEL_ID = "session_journal_quiet"
         private const val NOTIFICATION_ID = 42
 
-        fun start(context: Context, sessionId: String, targetPackage: String?) {
+        fun start(context: Context, sessionId: String, allowlist: List<String>) {
             val intent = Intent(context, SessionRecordingService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SESSION_ID, sessionId)
-                putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
+                putStringArrayListExtra(EXTRA_ALLOWLIST, ArrayList(allowlist))
             }
             context.startForegroundService(intent)
         }

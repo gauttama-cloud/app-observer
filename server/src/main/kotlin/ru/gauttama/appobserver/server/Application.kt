@@ -19,6 +19,7 @@ import ru.gauttama.appobserver.server.db.DatabaseFactory
 import ru.gauttama.appobserver.server.ingress.EventQueue
 import ru.gauttama.appobserver.server.ingress.PostgresEventQueue
 import ru.gauttama.appobserver.server.routes.TooManyRequestsException
+import ru.gauttama.appobserver.server.routes.configRoutes
 import ru.gauttama.appobserver.server.routes.sessionRoutes
 import ru.gauttama.appobserver.server.security.RateLimiter
 
@@ -71,6 +72,7 @@ fun Application.module(
     attributes.put(RateLimiterKey, rateLimiter)
     DatabaseFactory.init(testing = testing)
     routing {
+        configRoutes()
         sessionRoutes()
     }
 }

@@ -18,27 +18,39 @@
 ## Принципы незаметности и приватности
 
 1. **Нет постоянной записи экрана/звука.** MediaProjection и SpeechRecognizer выключены по умолчанию; включаются только по триггеру / явному согласию.
-2. **Только событийный сбор** — без опроса UI. Цепочка: AccessibilityEvent → throttle → **маскирование (обязательно)** → Room.
-3. **Маскирование на устройстве до Room** — приоритет выше throttle-логики записи и выгрузки: на диск и на сервер уходят только уже санитизированные payload.
-4. **Локальный буфер + пакетная выгрузка:** gzip; WorkManager по умолчанию на **любой сети** (CONNECTED); Wi‑Fi предпочтителен; на мобильной — дневной бюджет МБ и увеличенный batch; зарядка и Wi‑Fi-only настраиваются; экспоненциальный backoff.
-5. **Мин. батарея/память:** тихий low-importance FGS; бюджеты `BufferBudgets` (maxEvents, TTL).
-6. **Согласие и контроль данных:** экран согласия; отзыв удаляет локальные данные.
-7. **Дистрибуция:** Google Play ограничивает AccessibilityService → **свой канал / MDM**.
-8. **Сервер:** анонимный device token, идемпотентный приём, rate limit.
+2. **Allowlist целевых приложений.** События собираются **только** из выбранных пакетов. Пустой список = полный ноль (ничего не пишется в Room). Остальные пакеты игнорируются на уровне ОС (`serviceInfo.packageNames`) и повторно в коде (`PackageAllowlistFilter`).
+3. **Только событийный сбор** — без опроса UI. Цепочка: AccessibilityEvent → allowlist-фильтр → throttle → **маскирование** → Room.
+4. **Маскирование на устройстве до Room** — на диск и на сервер уходят только санитизированные payload.
+5. **Локальный буфер + пакетная выгрузка:** gzip; любая сеть по умолчанию; Wi‑Fi предпочтителен; mobile — дневной бюджет МБ и больший batch.
+6. **Мин. батарея/память:** тихий FGS; бюджеты буфера/TTL.
+7. **Согласие:** экран показывает текущий allowlist; отзыв удаляет данные и allowlist.
+8. **Дистрибуция:** свой канал / MDM (не публичный Play).
+9. **Сервер:** анонимный device token, идемпотентность, rate limit; опциональный `GET /config` с suggested packages (локальный выбор приоритетен).
 
 ## Монорепозиторий
 
 ```
 android/
-  app/                         # Compose UI, согласие, Hilt, FGS, WorkManager, upload/*
-  core-model/                  # ObserverEvent, ConsentState, throttle, PiiMasker, UploadConstraints
-  core-storage/                # Room; appendEvent всегда через PiiMasker
-  collector-accessibility/
+  app/                         # Compose UI, allowlist picker, согласие, FGS, WorkManager
+  core-model/                  # PackageAllowlistFilter, PiiMasker, throttle, …
+  core-storage/                # Room: events, sessions, package_allowlist
+  collector-accessibility/     # фильтр packageNames + код
   collector-voice/             # opt-in stub
   collector-screen/            # opt-in stub
-server/
+server/                        # + GET /config (suggested packages)
 docs/
 ```
+
+### Allowlist целевых приложений
+
+| Правило | Поведение |
+|---------|-----------|
+| Хранение | Room `package_allowlist` (локальный выбор; server suggestions с `localOverride=false`) |
+| Пустой список | Сбор **выключен**; `serviceInfo.packageNames = [sentinel]` |
+| UI | Compose: launcher-приложения через `<queries>` + `ACTION_MAIN/CATEGORY_LAUNCHER` (**без** `QUERY_ALL_PACKAGES`), поиск, чекбоксы |
+| Accessibility | `serviceInfo.packageNames` обновляется динамически + `PackageAllowlistFilter.shouldCollect` |
+| Исключения | Своё приложение, systemui, settings, лаунчеры, IME/клавиатуры — никогда |
+| Сервер | `GET /config` → `suggestedPackages` (опционально); локальный выбор не затирается |
 
 ## Модель события
 
@@ -90,19 +102,26 @@ docs/
 ## Поток данных (Android)
 
 ```
-Consent? ──нет──► UI согласия / стоп
+Consent? ──нет──► UI согласия (показывает allowlist)
    │да
    ▼
-AccessibilityEvent ──► throttle ──► PiiMasker ──► Room (бюджет/TTL)
-                              ▲
-              SessionRecordingService (тихий FGS)
-                              │
-     WorkManager (CONNECTED | charging?, gzip, exp backoff)
-                              │
-              Wi‑Fi или mobile(+бюджет МБ, batch↑)
-                              ▼
-              POST /sessions/{id}/events + Idempotency-Key + X-Device-Token
+Allowlist пуст? ──да──► тишина (sentinel packageNames)
+   │нет
+   ▼
+AccessibilityEvent
+   │  (1) OS: serviceInfo.packageNames
+   │  (2) code: PackageAllowlistFilter
+   ▼
+throttle ──► PiiMasker ──► Room
+   ▲
+SessionRecordingService (тихий FGS)
+   │
+WorkManager (CONNECTED, gzip, mobile budget)
+   ▼
+POST /sessions/{id}/events
 ```
+
+Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 
 ## Сервер
 
@@ -110,6 +129,7 @@ Ktor + PostgreSQL. **Kafka не подключена**; `EventQueue` → `EventS
 
 | Метод | Путь | Назначение |
 |-------|------|------------|
+| `GET` | `/config` | Suggested allowlist (опционально) |
 | `POST` | `/sessions` | Создать сессию (+ `X-Device-Token`) |
 | `POST` | `/sessions/{id}/events` | Пачка, идемпотентно |
 | `GET` | `/sessions` | Список |

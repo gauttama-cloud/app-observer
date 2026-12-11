@@ -1,6 +1,7 @@
 package ru.gauttama.appobserver.collector.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.CoroutineScope
@@ -12,26 +13,44 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.ObserverEvent
+import ru.gauttama.appobserver.core.model.PackageAllowlistFilter
 import ru.gauttama.appobserver.core.model.PasswordMasker
 import ru.gauttama.appobserver.core.model.PiiMasker
 import java.util.UUID
 
 /**
- * Принимает события Accessibility и пишет их в журнал через [EventSink].
+ * Принимает события Accessibility **только** из allowlist пакетов.
  *
- * Ограничение без root: нет точных координат свайпов в чужих приложениях —
- * доступны тип жеста/скролла и иерархия узлов, но не pixel-perfect path.
+ * Двойная защита:
+ * 1) `serviceInfo.packageNames` ограничивает доставку на уровне ОС;
+ * 2) [PackageAllowlistFilter] отбрасывает всё лишнее в коде
+ *    (пустой allowlist → тишина; своё приложение / системные — всегда нет).
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ownPackage: String by lazy { packageName }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        AccessibilitySessionBridge.onAllowlistChanged = { packages ->
+            applyPackageNames(packages)
+        }
+        applyPackageNames(AccessibilitySessionBridge.allowlistPackages)
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val sessionId = AccessibilitySessionBridge.activeSessionId ?: return
-        val target = AccessibilitySessionBridge.targetPackage
         val packageName = event.packageName?.toString()
-        if (target != null && packageName != null && packageName != target) return
+        if (!PackageAllowlistFilter.shouldCollect(
+                packageName = packageName,
+                allowlist = AccessibilitySessionBridge.allowlistPackages,
+                ownPackageName = ownPackage,
+            )
+        ) {
+            return
+        }
 
         val sink = AccessibilitySessionBridge.eventSink ?: return
         val type = mapEventType(event.eventType)
@@ -54,8 +73,27 @@ class ObserverAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        if (AccessibilitySessionBridge.onAllowlistChanged != null) {
+            AccessibilitySessionBridge.onAllowlistChanged = null
+        }
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun applyPackageNames(allowlist: Set<String>) {
+        val info = serviceInfo ?: return
+        info.packageNames = PackageAllowlistFilter.packageNamesForServiceInfo(allowlist, ownPackage)
+        // Сохраняем типы событий из xml-конфига
+        info.eventTypes = info.eventTypes or (
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_CLICKED or
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_FOCUSED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+            )
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+        serviceInfo = info
     }
 
     private fun mapEventType(eventType: Int): String = when (eventType) {

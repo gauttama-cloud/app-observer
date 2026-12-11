@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 if (state.showConsent) {
                     ConsentScreen(
+                        selectedAppsSummary = state.selectedAppsSummary,
                         onAccept = viewModel::grantConsentForSkeleton,
                         onDecline = { finish() },
                     )

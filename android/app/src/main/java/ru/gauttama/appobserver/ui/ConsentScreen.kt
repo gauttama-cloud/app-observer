@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun ConsentScreen(
+    selectedAppsSummary: String,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
@@ -31,22 +32,26 @@ fun ConsentScreen(
     ) {
         Text("Согласие на наблюдение", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "app-observer собирает события интерфейса целевого приложения " +
-                "(экраны, клики, тексты) через AccessibilityService. " +
+            "app-observer собирает события интерфейса только выбранных целевых приложений " +
+                "через AccessibilityService. Остальные пакеты полностью игнорируются " +
+                "(не пишутся в журнал и не обрабатываются). " +
                 "Постоянная запись экрана и микрофона не ведётся — только отдельный явный opt-in.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
+            "Сейчас в allowlist: $selectedAppsSummary. " +
+                "Пустой список означает, что сбор выключен, пока вы не отметите приложения после согласия.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
             "Маскирование на устройстве до сохранения: все цифры заменяются на «#»; " +
-                "email, телефоны, ФИО в полях ввода, адреса, карты, токены/пароли и " +
-                "параметры URL маскируются. Незамаскированные ПДн на диск и на сервер не уходят.",
+                "email, телефоны, ФИО, адреса, карты, токены/пароли и параметры URL маскируются.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
             "Данные буферизуются локально и выгружаются пакетами с gzip. " +
-                "По умолчанию допускается любая сеть; Wi‑Fi предпочтителен. " +
-                "На мобильной сети действует дневной лимит трафика (МБ) и увеличенный размер пачки. " +
-                "Вы можете отозвать согласие и удалить локальные данные.",
+                "Допускается любая сеть; Wi‑Fi предпочтителен; на mobile — дневной лимит МБ. " +
+                "Можно отозвать согласие и удалить локальные данные (включая allowlist).",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(

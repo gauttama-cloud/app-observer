@@ -2,8 +2,7 @@ package ru.gauttama.appobserver.ui
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.BackoffPolicy
@@ -16,13 +15,20 @@ import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.gauttama.appobserver.apps.InstalledAppsCatalog
+import ru.gauttama.appobserver.apps.LaunchableApp
+import ru.gauttama.appobserver.collector.accessibility.AccessibilitySessionBridge
 import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
+import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.core.model.UploadConstraints
+import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
@@ -32,41 +38,110 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
-data class InstalledApp(
-    val packageName: String,
-    val label: String,
-)
-
 data class SessionUiState(
     val isRecording: Boolean = false,
     val sessionId: String? = null,
-    val targetPackage: String? = null,
-    val apps: List<InstalledApp> = emptyList(),
-    val statusMessage: String = "Нужно согласие, затем выберите приложение и нажмите «Старт»",
+    val apps: List<LaunchableApp> = emptyList(),
+    val allowlist: Set<String> = emptySet(),
+    val allowlistLabels: Map<String, String> = emptyMap(),
+    val searchQuery: String = "",
+    val statusMessage: String = "Нужно согласие и allowlist приложений",
     val eventCount: Int = 0,
     val consentGranted: Boolean = false,
     val screenCaptureEnabled: Boolean = false,
     val voiceEnabled: Boolean = false,
     val showConsent: Boolean = true,
-)
+) {
+    val filteredApps: List<LaunchableApp>
+        get() {
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) return apps
+            return apps.filter {
+                it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            }
+        }
+
+    val selectedAppsSummary: String
+        get() {
+            if (allowlist.isEmpty()) return "не выбрано (сбор выключен)"
+            return allowlist
+                .map { pkg -> allowlistLabels[pkg]?.takeIf { it.isNotBlank() } ?: pkg }
+                .sorted()
+                .joinToString(", ")
+        }
+}
 
 @HiltViewModel
 class SessionViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: EventRepository,
+    private val allowlistRepository: AllowlistRepository,
+    private val appsCatalog: InstalledAppsCatalog,
     private val voiceCollector: VoiceCommentCollector,
     private val mediaProjectionStub: MediaProjectionStub,
     private val consentStore: ConsentStore,
     private val deviceIdentity: DeviceIdentity,
     private val uploadConstraints: UploadConstraints,
+    private val remoteConfigClient: RemoteConfigClient,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SessionUiState())
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
+    val allowlistFlow = allowlistRepository.observeAllowlist()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         refreshConsent()
         refreshInstalledApps()
+        viewModelScope.launch {
+            allowlistRepository.observeAllowlist().collect { entities ->
+                val names = entities.map { it.packageName }.toSet()
+                val labels = entities.associate { it.packageName to it.label }
+                AccessibilitySessionBridge.publishAllowlist(names)
+                _state.update {
+                    it.copy(
+                        allowlist = names,
+                        allowlistLabels = labels,
+                        statusMessage = statusFor(
+                            it.consentGranted,
+                            names,
+                            it.isRecording,
+                            it.sessionId,
+                            it.eventCount,
+                        ),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                remoteConfigClient.fetchSuggestedAllowlist(deviceIdentity.hashedDeviceToken())
+            }.onSuccess { suggestions ->
+                if (suggestions.isNotEmpty()) {
+                    allowlistRepository.mergeServerSuggestions(suggestions)
+                }
+            }.onFailure { e ->
+                Log.i(TAG, "GET /config недоступен (опционально): ${e.message}")
+            }
+        }
+    }
+
+    private fun statusFor(
+        consent: Boolean,
+        allowlist: Set<String>,
+        recording: Boolean,
+        sessionId: String?,
+        eventCount: Int,
+    ): String {
+        if (!consent) return "Нужно явное согласие перед сбором событий."
+        if (allowlist.isEmpty()) return "Allowlist пуст — события не собираются. Выберите приложения."
+        val targets = allowlist.joinToString(", ")
+        return if (recording) {
+            "Сессия $sessionId · цели: $targets · событий: $eventCount"
+        } else {
+            "Цели: $targets. Можно запустить сессию."
+        }
     }
 
     fun refreshConsent() {
@@ -77,18 +152,19 @@ class SessionViewModel @Inject constructor(
                 screenCaptureEnabled = consent.screenCaptureOptIn,
                 voiceEnabled = consent.voiceOptIn,
                 showConsent = !consent.journalConsentGranted,
-                statusMessage = if (consent.journalConsentGranted) {
-                    "Согласие получено. Выберите целевое приложение."
-                } else {
-                    "Нужно явное согласие перед сбором событий."
-                },
+                statusMessage = statusFor(
+                    consent.journalConsentGranted,
+                    it.allowlist,
+                    it.isRecording,
+                    it.sessionId,
+                    it.eventCount,
+                ),
             )
         }
     }
 
     fun grantConsentForSkeleton() {
         consentStore.grantJournalConsent()
-        // экран/голос остаются выключенными
         consentStore.setScreenCaptureOptIn(false)
         consentStore.setVoiceOptIn(false)
         refreshConsent()
@@ -100,35 +176,34 @@ class SessionViewModel @Inject constructor(
                 SessionRecordingService.stop(context)
             }
             repository.deleteAllLocalData()
+            allowlistRepository.clear()
             consentStore.revokeAll()
             deviceIdentity.clear()
             mediaProjectionStub.stop()
+            AccessibilitySessionBridge.publishAllowlist(emptySet())
             _state.update {
                 SessionUiState(
                     apps = it.apps,
-                    statusMessage = "Согласие отозвано, локальные данные удалены.",
                     showConsent = true,
+                    statusMessage = "Согласие отозвано, локальные данные и allowlist удалены.",
                 )
             }
         }
     }
 
     fun refreshInstalledApps() {
-        val pm = context.packageManager
-        val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .map {
-                InstalledApp(
-                    packageName = it.packageName,
-                    label = pm.getApplicationLabel(it).toString(),
-                )
-            }
-            .sortedBy { it.label.lowercase() }
+        val apps = appsCatalog.listLaunchableApps()
         _state.update { it.copy(apps = apps) }
     }
 
-    fun selectTarget(packageName: String) {
-        _state.update { it.copy(targetPackage = packageName) }
+    fun onSearchQueryChange(query: String) {
+        _state.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleApp(packageName: String, label: String, selected: Boolean) {
+        viewModelScope.launch {
+            allowlistRepository.toggleLocal(packageName, label, selected)
+        }
     }
 
     fun startSession() {
@@ -136,24 +211,35 @@ class SessionViewModel @Inject constructor(
             _state.update { it.copy(statusMessage = "Сначала дайте согласие") }
             return
         }
-        val target = _state.value.targetPackage
-        if (target.isNullOrBlank()) {
-            _state.update { it.copy(statusMessage = "Сначала выберите целевое приложение") }
+        val allowlist = _state.value.allowlist
+        if (allowlist.isEmpty()) {
+            _state.update { it.copy(statusMessage = "Allowlist пуст — выберите хотя бы одно приложение") }
             return
         }
         val sessionId = UUID.randomUUID().toString()
-        SessionRecordingService.start(context, sessionId, target)
+        SessionRecordingService.start(context, sessionId, allowlist.toList())
         _state.update {
             it.copy(
                 isRecording = true,
                 sessionId = sessionId,
-                statusMessage = "Сессия $sessionId (устройство ${deviceIdentity.hashedDeviceToken().take(8)}…)",
                 eventCount = 0,
+                statusMessage = statusFor(true, allowlist, true, sessionId, 0),
             )
         }
         viewModelScope.launch {
             repository.observeEvents(sessionId).collect { events ->
-                _state.update { state -> state.copy(eventCount = events.size) }
+                _state.update { state ->
+                    state.copy(
+                        eventCount = events.size,
+                        statusMessage = statusFor(
+                            state.consentGranted,
+                            state.allowlist,
+                            state.isRecording,
+                            state.sessionId,
+                            events.size,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -165,7 +251,7 @@ class SessionViewModel @Inject constructor(
         _state.update {
             it.copy(
                 isRecording = false,
-                statusMessage = "Сессия остановлена. Выгрузка по сети (Wi‑Fi предпочтителен, mobile с лимитом МБ).",
+                statusMessage = "Сессия остановлена. Цели: ${it.selectedAppsSummary}. Выгрузка по сети.",
             )
         }
         if (sessionId != null) {
@@ -205,7 +291,6 @@ class SessionViewModel @Inject constructor(
     }
 
     private fun enqueueUpload(sessionId: String) {
-        // По умолчанию любая сеть; Wi‑Fi-only только если явно включено.
         val networkType = if (uploadConstraints.requireWifiOnly) {
             NetworkType.UNMETERED
         } else {
@@ -237,5 +322,9 @@ class SessionViewModel @Inject constructor(
             ExistingWorkPolicy.KEEP,
             request,
         )
+    }
+
+    companion object {
+        private const val TAG = "SessionViewModel"
     }
 }
