@@ -21,13 +21,13 @@ import java.util.UUID
 /**
  * Принимает события Accessibility **только** из allowlist пакетов.
  *
- * Двойная защита:
- * 1) `serviceInfo.packageNames` ограничивает доставку на уровне ОС;
- * 2) [PackageAllowlistFilter] отбрасывает всё лишнее в коде
- *    (пустой allowlist → sentinel packageNames, не «все пакеты»).
+ * Защита:
+ * 1) пустой allowlist → sentinel в `packageNames` (не «все пакеты»);
+ * 2) непустой → `packageNames=null` (все на уровне ОС; Realme ломает узкий список);
+ * 3) [PackageAllowlistFilter] отбрасывает всё лишнее в коде.
  *
- * На Realme/ColorOS важно заново выставлять flags при каждом applyPackageNames —
- * иначе OEM сбрасывает flagReportViewIds / retrieveInteractiveWindows.
+ * Диагностика: heartbeat `serviceConnected` на каждом событии; skipped-пакеты
+ * видны в bridge, если тапы идут вне allowlist (типичный Realme soak).
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
@@ -42,22 +42,38 @@ class ObserverAccessibilityService : AccessibilityService() {
         AccessibilitySessionBridge.markServiceConnected(true)
         // Текущий allowlist (могли опубликовать до connect) — не оставлять null/пустой OS «все».
         applyPackageNames(AccessibilitySessionBridge.allowlistPackages)
+        AccessibilitySessionBridge.publishAllowlist(AccessibilitySessionBridge.allowlistPackages)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val sessionId = AccessibilitySessionBridge.activeSessionId ?: return
         val packageName = event.packageName?.toString()
+        // Heartbeat: служба жива в этом процессе (даже без активной сессии).
+        AccessibilitySessionBridge.markServiceConnected(true)
+
+        val sessionId = AccessibilitySessionBridge.activeSessionId ?: return
+        AccessibilitySessionBridge.recordSeen(packageName)
+
         if (!PackageAllowlistFilter.shouldCollect(
                 packageName = packageName,
                 allowlist = AccessibilitySessionBridge.allowlistPackages,
                 ownPackageName = ownPackage,
             )
         ) {
+            val reason = PackageAllowlistFilter.rejectReason(
+                packageName = packageName,
+                allowlist = AccessibilitySessionBridge.allowlistPackages,
+                ownPackageName = ownPackage,
+            ) ?: "filtered"
+            AccessibilitySessionBridge.recordSkipped(packageName, reason)
             return
         }
 
-        val sink = AccessibilitySessionBridge.eventSink ?: return
+        val sink = AccessibilitySessionBridge.eventSink
+        if (sink == null) {
+            AccessibilitySessionBridge.recordSkipped(packageName, "no_event_sink")
+            return
+        }
         val type = mapEventType(event.eventType)
         val payload = buildPayload(event)
 

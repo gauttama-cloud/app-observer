@@ -70,6 +70,12 @@ data class SessionUiState(
     val lastEventAtMs: Long? = null,
     val lastEventType: String? = null,
     val bridgeEventsEmitted: Long = 0,
+    val bridgeEventsSeen: Long = 0,
+    val bridgeEventsSkipped: Long = 0,
+    val lastSeenPackage: String? = null,
+    val lastSkippedPackage: String? = null,
+    val lastSkipReason: String? = null,
+    val allowlistAppliedToService: Boolean = false,
     val lastError: String? = null,
 ) {
     /** Список для LazyColumn: выбранные сверху, поиск, без лагов на UI. */
@@ -174,6 +180,12 @@ class SessionViewModel @Inject constructor(
                     it.copy(
                         serviceConnected = d.serviceConnected,
                         bridgeEventsEmitted = d.eventsEmitted,
+                        bridgeEventsSeen = d.eventsSeen,
+                        bridgeEventsSkipped = d.eventsSkipped,
+                        lastSeenPackage = d.lastSeenPackage,
+                        lastSkippedPackage = d.lastSkippedPackage,
+                        lastSkipReason = d.lastSkipReason,
+                        allowlistAppliedToService = d.allowlistAppliedToService,
                         lastEventAtMs = d.lastEventAtMs,
                         lastEventType = d.lastEventType,
                         lastError = d.lastError,

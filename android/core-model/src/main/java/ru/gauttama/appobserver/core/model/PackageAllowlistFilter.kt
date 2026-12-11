@@ -58,25 +58,40 @@ object PackageAllowlistFilter {
         packageName: String?,
         allowlist: Set<String>,
         ownPackageName: String,
-    ): Boolean {
-        if (packageName.isNullOrBlank()) return false
-        if (allowlist.isEmpty()) return false
-        if (isDeniedSystemOrSelf(packageName, ownPackageName)) return false
-        return packageName in allowlist
+    ): Boolean = rejectReason(packageName, allowlist, ownPackageName) == null
+
+    /**
+     * Почему пакет отброшен; null = можно собирать.
+     * Для диагностики на Realme (тапы в приложении вне allowlist).
+     */
+    fun rejectReason(
+        packageName: String?,
+        allowlist: Set<String>,
+        ownPackageName: String,
+    ): String? {
+        if (packageName.isNullOrBlank()) return "blank_package"
+        if (allowlist.isEmpty()) return "empty_allowlist"
+        if (isDeniedSystemOrSelf(packageName, ownPackageName)) return "denied_system_or_self"
+        if (packageName !in allowlist) return "not_in_allowlist"
+        return null
     }
 
     /**
      * Пакеты для `AccessibilityServiceInfo.packageNames`.
-     * Пустой allowlist → sentinel (не «все приложения»).
+     *
+     * - Пустой allowlist → sentinel (не «все приложения»).
+     * - Непустой → `null` (= все пакеты на уровне ОС); фильтр только в [shouldCollect].
+     *   На Realme/ColorOS узкий `packageNames` часто обнуляет доставку событий
+     *   (счётчик не растёт, bridge seen=0), а диагностика skip не видит «чужие» пакеты.
      */
-    fun packageNamesForServiceInfo(allowlist: Set<String>, ownPackageName: String): Array<String> {
+    fun packageNamesForServiceInfo(allowlist: Set<String>, ownPackageName: String): Array<String>? {
         val cleaned = allowlist
             .filterNot { isDeniedSystemOrSelf(it, ownPackageName) }
             .distinct()
         return if (cleaned.isEmpty()) {
             arrayOf(NONE_SENTINEL)
         } else {
-            cleaned.toTypedArray()
+            null
         }
     }
 }

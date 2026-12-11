@@ -39,6 +39,16 @@ class EventRepository(
         sessionDao.markStopped(sessionId, endedAtMs)
     }
 
+    /** Закрыть все ACTIVE (orphan после force-stop). */
+    suspend fun stopAllActiveSessions(endedAtMs: Long = System.currentTimeMillis()): Int =
+        sessionDao.stopAllActive(endedAtMs)
+
+    /** Закрыть ACTIVE кроме текущей. */
+    suspend fun stopOtherActiveSessions(
+        exceptSessionId: String,
+        endedAtMs: Long = System.currentTimeMillis(),
+    ): Int = sessionDao.stopOtherActive(endedAtMs, exceptSessionId)
+
     fun observeSessions(): Flow<List<SessionInfo>> =
         sessionDao.observeAll().map { list -> list.map { it.toDomain() } }
 

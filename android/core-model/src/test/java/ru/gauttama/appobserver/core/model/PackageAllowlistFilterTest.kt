@@ -1,7 +1,9 @@
 package ru.gauttama.appobserver.core.model
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,11 +72,34 @@ class PackageAllowlistFilterTest {
     }
 
     @Test
-    fun `serviceInfo drops denied packages`() {
+    fun `serviceInfo null when allowlist non-empty (OS listens all, filter in code)`() {
         val names = PackageAllowlistFilter.packageNamesForServiceInfo(
             setOf("com.android.settings", "com.example.target"),
             own,
         )
-        assertArrayEquals(arrayOf("com.example.target"), names)
+        assertNull(names)
+    }
+
+    @Test
+    fun `rejectReason explains not_in_allowlist`() {
+        assertEquals(
+            "not_in_allowlist",
+            PackageAllowlistFilter.rejectReason(
+                "com.coloros.calculator",
+                setOf("com.e1c.mobile.ess"),
+                own,
+            ),
+        )
+        assertNull(
+            PackageAllowlistFilter.rejectReason(
+                "com.e1c.mobile.ess",
+                setOf("com.e1c.mobile.ess"),
+                own,
+            ),
+        )
+        assertEquals(
+            "empty_allowlist",
+            PackageAllowlistFilter.rejectReason("com.example", emptySet(), own),
+        )
     }
 }
