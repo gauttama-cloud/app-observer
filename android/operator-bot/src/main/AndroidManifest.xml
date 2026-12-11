@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OperatorBot — отдельный модуль управления. Не подключать как runtime-зависимость
+  к App Observer (:app): Observer остаётся строго read-only.
+-->
+<manifest />

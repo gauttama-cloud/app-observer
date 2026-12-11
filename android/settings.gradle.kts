@@ -23,4 +23,6 @@ include(
     ":collector-accessibility",
     ":collector-voice",
     ":collector-screen",
+    // Отдельный робот; НЕ зависимость :app (Observer остаётся read-only).
+    ":operator-bot",
 )

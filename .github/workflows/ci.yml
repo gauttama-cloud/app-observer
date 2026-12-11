@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5; do
-            if ./gradlew :app:assembleDebug :core-model:test :collector-accessibility:test --stacktrace; then
+            if ./gradlew :app:assembleDebug :core-model:test :collector-accessibility:test :operator-bot:test --stacktrace; then
               exit 0
             fi
             echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
