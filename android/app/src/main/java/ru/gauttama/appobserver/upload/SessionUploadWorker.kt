@@ -14,11 +14,10 @@ import ru.gauttama.appobserver.core.storage.ObserverDatabase
 import ru.gauttama.appobserver.privacy.ConsentStore
 
 /**
- * Пакетная выгрузка **всех** локальных событий сессии (включая latency/метрики и
- * sync-поля timestampMs / elapsedRealtimeNanos / seq / operatorActionId).
- * Любая сеть; на mobile — дневной бюджет МБ, больший batch и gzip.
- * Очередь и повторы — WorkManager (exponential backoff).
- * Адрес и ключ — настройки/BuildConfig (свой сервер).
+ * Инкрементальная выгрузка **невыгруженных** событий сессии.
+ * Пачки помечаются uploaded только после успешного HTTP; сервер идемпотентен по id /
+ * Idempotency-Key. Любая сеть; на mobile — дневной бюджет МБ и gzip.
+ * Очередь и повторы — WorkManager (exponential backoff + NetworkType.CONNECTED).
  */
 @HiltWorker
 class SessionUploadWorker @AssistedInject constructor(
@@ -81,23 +80,44 @@ class SessionUploadWorker @AssistedInject constructor(
                 NetworkKind.MOBILE -> effective.mobileBatchSize
                 else -> effective.wifiBatchSize
             }
-            val events = repository.listEventsLimited(sessionId, batchSize)
-            if (events.isEmpty()) return Result.success()
-
             val useGzip = gzip || kind == NetworkKind.MOBILE
-            val uploadedBytes = uploadClient.uploadEvents(
-                sessionId = sessionId,
-                events = events,
-                deviceToken = deviceToken,
-                gzip = useGzip,
-            )
-            if (kind == NetworkKind.MOBILE) {
-                mobileTrafficBudget.recordUpload(uploadedBytes)
+            var totalEvents = 0
+            var totalBytes = 0L
+            var rounds = 0
+
+            while (rounds < MAX_BATCH_ROUNDS) {
+                rounds++
+                val events = repository.listUnuploadedEvents(sessionId, batchSize)
+                if (events.isEmpty()) break
+
+                val uploadedBytes = uploadClient.uploadEvents(
+                    sessionId = sessionId,
+                    events = events,
+                    deviceToken = deviceToken,
+                    gzip = useGzip,
+                )
+                repository.markEventsUploaded(events.map { it.id })
+                totalEvents += events.size
+                totalBytes += uploadedBytes
+                if (kind == NetworkKind.MOBILE) {
+                    mobileTrafficBudget.recordUpload(uploadedBytes)
+                    if (mobileTrafficBudget.remainingBytes(effective.dailyMobileBudgetMb) <= 0L) {
+                        Log.i(TAG, "Бюджет мобильного трафика исчерпан после пачки — отложим остаток")
+                        return if (totalEvents > 0) Result.success() else Result.retry()
+                    }
+                }
+                if (events.size < batchSize) break
             }
-            Log.i(
-                TAG,
-                "Выгружено ${events.size} событий ($kind, gzip=$useGzip, ~${uploadedBytes}B, aiOptIn=$consentAi)",
-            )
+
+            if (totalEvents == 0) {
+                Log.i(TAG, "Нет невыгруженных событий ($sessionId)")
+            } else {
+                Log.i(
+                    TAG,
+                    "Выгружено $totalEvents событий ($kind, gzip=$useGzip, ~${totalBytes}B, " +
+                        "rounds=$rounds, aiOptIn=$consentAi)",
+                )
+            }
             Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Ошибка выгрузки сессии $sessionId", e)
@@ -109,6 +129,7 @@ class SessionUploadWorker @AssistedInject constructor(
         const val KEY_SESSION_ID = "session_id"
         const val KEY_DEVICE_TOKEN = "device_token"
         const val KEY_GZIP = "gzip"
+        private const val MAX_BATCH_ROUNDS = 32
         private const val TAG = "SessionUploadWorker"
     }
 }

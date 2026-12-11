@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [EventEntity::class, SessionEntity::class, AllowlistEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class ObserverDatabase : RoomDatabase() {

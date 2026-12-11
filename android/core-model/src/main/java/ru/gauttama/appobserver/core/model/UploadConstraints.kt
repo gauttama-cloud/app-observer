@@ -7,6 +7,9 @@ package ru.gauttama.appobserver.core.model
  * Wi‑Fi предпочтителен; на мобильной сети действует дневной бюджет трафика (МБ)
  * и увеличенный размер пачки (меньше частых запросов).
  *
+ * Во время активной сессии — инкрементальный flush по [flushIntervalSeconds]
+ * и/или [flushEventThreshold] (Stop остаётся финальным flush).
+ *
  * Выгрузка включается только когда заданы и [serverBaseUrl], и [deviceApiKey].
  */
 data class UploadConstraints(
@@ -37,6 +40,15 @@ data class UploadConstraints(
     val initialBackoffSeconds: Long = 30,
     val maxBackoffSeconds: Long = 3_600,
     val maxAttempts: Int = 8,
+    /**
+     * Периодический flush во время записи (секунды). `0` = только по порогу событий / Stop.
+     */
+    val flushIntervalSeconds: Long = 10,
+    /**
+     * Flush после стольких новых событий с прошлой постановки в очередь.
+     * `0` = только по таймеру / Stop.
+     */
+    val flushEventThreshold: Int = 25,
 ) {
     /** URL и ключ заданы — сетевая выгрузка разрешена. */
     val isServerConfigured: Boolean

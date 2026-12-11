@@ -22,4 +22,11 @@ class UploadConstraintsTest {
             ).isServerConfigured,
         )
     }
+
+    @Test
+    fun `realtime flush defaults are positive`() {
+        val defaults = UploadConstraints()
+        assertTrue(defaults.flushIntervalSeconds > 0L)
+        assertTrue(defaults.flushEventThreshold > 0)
+    }
 }

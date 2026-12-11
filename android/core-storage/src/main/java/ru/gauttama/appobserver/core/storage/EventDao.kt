@@ -37,6 +37,24 @@ interface EventDao {
     @Query("SELECT COUNT(*) FROM events WHERE sessionId = :sessionId")
     suspend fun countBySession(sessionId: String): Int
 
+    @Query("SELECT COUNT(*) FROM events WHERE sessionId = :sessionId AND uploaded = 0")
+    suspend fun countUnuploadedBySession(sessionId: String): Int
+
+    @Query(
+        """
+        SELECT * FROM events
+        WHERE sessionId = :sessionId AND uploaded = 0
+        ORDER BY CASE WHEN seq > 0 THEN seq ELSE 9223372036854775807 END ASC,
+                 elapsedRealtimeNanos ASC,
+                 timestampMs ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun listUnuploadedBySession(sessionId: String, limit: Int): List<EventEntity>
+
+    @Query("UPDATE events SET uploaded = 1 WHERE id IN (:ids)")
+    suspend fun markUploaded(ids: List<String>): Int
+
     @Query("SELECT COUNT(*) FROM events")
     suspend fun countAll(): Int
 

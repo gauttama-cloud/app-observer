@@ -49,11 +49,16 @@ import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.PasswordMasker
 import ru.gauttama.appobserver.core.model.SessionInfo
 import ru.gauttama.appobserver.core.model.SessionStatus
+import ru.gauttama.appobserver.core.model.UploadConstraints
+import ru.gauttama.appobserver.core.model.UploadFlushPolicy
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.device.AccessibilityStatus
 import ru.gauttama.appobserver.privacy.ConsentStore
+import ru.gauttama.appobserver.upload.SessionUploadScheduler
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
@@ -82,12 +87,21 @@ class SessionRecordingService : Service() {
     @Inject
     lateinit var voiceFrustrationMonitor: VoiceFrustrationMonitor
 
+    @Inject
+    lateinit var uploadConstraints: UploadConstraints
+
+    @Inject
+    lateinit var uploadScheduler: SessionUploadScheduler
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val throttler = EventThrottler()
     private val latencyTracker = LatencyTracker()
     private val payloadJson = Json { ignoreUnknownKeys = true }
     private val lastLatency = AtomicReference<LastLatency?>(null)
     private var hangWatchJob: Job? = null
+    private var flushJob: Job? = null
+    private val eventsSinceFlush = AtomicInteger(0)
+    private val lastFlushAtMs = AtomicLong(0L)
 
     private data class LastLatency(
         val eventId: String,
@@ -152,7 +166,7 @@ class SessionRecordingService : Service() {
             handleLatencySignal(sessionId, stamped)
             val fingerprint = "${stamped.type}|${stamped.payloadJson.hashCode()}"
             if (!throttler.shouldAccept(stamped.type, fingerprint, stamped.timestampMs)) return@EventSink
-            repository.appendEvent(stamped)
+            persistAndMaybeFlush(sessionId, stamped)
         }
         AccessibilitySessionBridge.resetSessionCounters()
         AccessibilitySessionBridge.activeSessionId = sessionId
@@ -184,6 +198,7 @@ class SessionRecordingService : Service() {
 
         startHangWatcher(sessionId)
         maybeStartVoiceFrustration(sessionId)
+        startRealtimeFlush(sessionId)
 
         scope.launch {
             try {
@@ -191,10 +206,11 @@ class SessionRecordingService : Service() {
                 repository.stopOtherActiveSessions(sessionId)
                 val packages = allowlist.ifEmpty { allowlistRepository.getPackageNames() }
                 val appliedAgain = AccessibilitySessionBridge.publishAllowlist(packages)
-                if (packages.isEmpty()) {
+                    if (packages.isEmpty()) {
                     AccessibilitySessionBridge.recordError("fgs: пустой allowlist при старте")
                     stopVoiceFrustration()
                     hangWatchJob?.cancel()
+                    stopRealtimeFlush()
                     AccessibilitySessionBridge.clearSessionRuntime()
                     stopSelf()
                     return@launch
@@ -215,7 +231,8 @@ class SessionRecordingService : Service() {
                         aiAnalysisOptIn = consent.aiAnalysisOptIn,
                     ),
                 )
-                repository.appendEvent(
+                persistAndMaybeFlush(
+                    sessionId,
                     AccessibilitySessionBridge.assignSeqIfNeeded(
                         ObserverEvent.create(
                             sessionId = sessionId,
@@ -240,6 +257,7 @@ class SessionRecordingService : Service() {
                 )
                 stopVoiceFrustration()
                 hangWatchJob?.cancel()
+                stopRealtimeFlush()
                 AccessibilitySessionBridge.clearSessionRuntime()
                 stopSelf()
             }
@@ -251,6 +269,7 @@ class SessionRecordingService : Service() {
         stopVoiceFrustration()
         hangWatchJob?.cancel()
         hangWatchJob = null
+        stopRealtimeFlush()
         latencyTracker.reset()
         lastLatency.set(null)
         val stamp = EventClock.system().stamp()
@@ -296,6 +315,7 @@ class SessionRecordingService : Service() {
     override fun onDestroy() {
         stopVoiceFrustration()
         hangWatchJob?.cancel()
+        stopRealtimeFlush()
         // На случай kill FGS без ACTION_STOP — закрыть ACTIVE синхронно (короткий Room UPDATE).
         val sessionId = AccessibilitySessionBridge.activeSessionId
         AccessibilitySessionBridge.clearSessionRuntime()
@@ -312,6 +332,61 @@ class SessionRecordingService : Service() {
         }
         scope.cancel()
         super.onDestroy()
+    }
+
+    private suspend fun persistAndMaybeFlush(sessionId: String, event: ObserverEvent) {
+        repository.appendEvent(event)
+        onEventPersisted(sessionId)
+    }
+
+    /** Счётчик событий + порог K → enqueue (пассивно, без UI). */
+    private fun onEventPersisted(sessionId: String) {
+        val count = eventsSinceFlush.incrementAndGet()
+        val effective = settingsStore.uploadConstraints(uploadConstraints)
+        if (!effective.isServerConfigured) return
+        if (!UploadFlushPolicy.shouldFlushByCount(count, effective.flushEventThreshold)) return
+        requestIncrementalFlush(sessionId)
+    }
+
+    private fun startRealtimeFlush(sessionId: String) {
+        stopRealtimeFlush()
+        eventsSinceFlush.set(0)
+        lastFlushAtMs.set(System.currentTimeMillis())
+        flushJob = scope.launch {
+            while (isActive) {
+                val effective = settingsStore.uploadConstraints(uploadConstraints)
+                val intervalSec = effective.flushIntervalSeconds
+                if (intervalSec <= 0L) {
+                    delay(1_000L)
+                    continue
+                }
+                delay(intervalSec * 1_000L)
+                if (!isActive) break
+                if (!effective.isServerConfigured) continue
+                if (eventsSinceFlush.get() <= 0) continue
+                if (!UploadFlushPolicy.shouldFlushByTime(
+                        lastFlushAtMs = lastFlushAtMs.get(),
+                        nowMs = System.currentTimeMillis(),
+                        intervalSeconds = intervalSec,
+                    )
+                ) {
+                    continue
+                }
+                requestIncrementalFlush(sessionId)
+            }
+        }
+    }
+
+    private fun requestIncrementalFlush(sessionId: String) {
+        eventsSinceFlush.set(0)
+        lastFlushAtMs.set(System.currentTimeMillis())
+        uploadScheduler.enqueue(sessionId, SessionUploadScheduler.REASON_INCREMENTAL)
+    }
+
+    private fun stopRealtimeFlush() {
+        flushJob?.cancel()
+        flushJob = null
+        eventsSinceFlush.set(0)
     }
 
     private suspend fun handleLatencySignal(sessionId: String, event: ObserverEvent) {
@@ -337,7 +412,7 @@ class SessionRecordingService : Service() {
             LatencyEventFactory.latency(sessionId, observation),
         )
         lastLatency.set(LastLatency(event.id, event.timestampMs))
-        repository.appendEvent(event)
+        persistAndMaybeFlush(sessionId, event)
         AccessibilitySessionBridge.recordEvent(LatencyEventFactory.TYPE_LATENCY)
     }
 
@@ -414,7 +489,7 @@ class SessionRecordingService : Service() {
                                 ),
                             ),
                         )
-                        repository.appendEvent(event)
+                        persistAndMaybeFlush(sessionId, event)
                         AccessibilitySessionBridge.recordEvent(
                             LatencyEventFactory.TYPE_VOICE_FRUSTRATION,
                         )
