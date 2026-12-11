@@ -7,11 +7,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +44,9 @@ import javax.inject.Inject
 /**
  * Минимальный foreground-сервис журнала (не запись экрана/звука).
  * События принимаются только из allowlist (см. AccessibilityService).
+ *
+ * Android 14: specialUse + POST_NOTIFICATIONS; startForeground в try/catch,
+ * чтобы отказ OEM/разрешения не ронял процесс «молча».
  */
 @AndroidEntryPoint
 class SessionRecordingService : Service() {
@@ -69,6 +75,15 @@ class SessionRecordingService : Service() {
 
     private fun startSession(intent: Intent) {
         if (!consentStore.read().journalConsentGranted) {
+            AccessibilitySessionBridge.recordError("fgs: нет согласия на журнал")
+            stopSelf()
+            return
+        }
+
+        if (!canPostNotifications(this)) {
+            AccessibilitySessionBridge.recordError(
+                "fgs: нет POST_NOTIFICATIONS — разрешите уведомления и нажмите Старт снова",
+            )
             stopSelf()
             return
         }
@@ -83,12 +98,19 @@ class SessionRecordingService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        } catch (t: Throwable) {
+            AccessibilitySessionBridge.recordError(
+                "fgs.startForeground: ${t.javaClass.simpleName}: ${t.message}",
+            )
+            stopSelf()
+            return
+        }
 
         val sink = EventSink { event ->
             val fingerprint = "${event.type}|${event.payloadJson.hashCode()}"
             if (!throttler.shouldAccept(event.type, fingerprint, event.timestampMs)) return@EventSink
-            // Маскирование выполняется в EventRepository.appendEvent (до Room)
             repository.appendEvent(event)
         }
         AccessibilitySessionBridge.activeSessionId = sessionId
@@ -96,60 +118,79 @@ class SessionRecordingService : Service() {
         AccessibilitySessionBridge.eventSink = sink
 
         scope.launch {
-            val packages = allowlist.ifEmpty { allowlistRepository.getPackageNames() }
-            AccessibilitySessionBridge.publishAllowlist(packages)
-            if (packages.isEmpty()) {
-                stopSelf()
-                return@launch
-            }
-            val consent = consentStore.read()
-            repository.upsertSession(
-                SessionInfo(
-                    id = sessionId,
-                    targetPackage = packages.sorted().joinToString(","),
-                    startedAtMs = System.currentTimeMillis(),
-                    status = SessionStatus.ACTIVE,
-                    aiAnalysisOptIn = consent.aiAnalysisOptIn,
-                ),
-            )
-            repository.appendEvent(
-                ObserverEvent(
-                    id = UUID.randomUUID().toString(),
-                    sessionId = sessionId,
-                    timestampMs = System.currentTimeMillis(),
-                    source = EventSource.SYSTEM,
-                    type = "session_started",
-                    payloadJson = buildJsonObject {
-                        put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
-                        put("passwordMask", PasswordMasker.MASK)
-                    }.toString(),
-                ),
-            )
-        }
-    }
-
-    private fun stopSession() {
-        val sessionId = AccessibilitySessionBridge.activeSessionId
-        AccessibilitySessionBridge.activeSessionId = null
-        AccessibilitySessionBridge.eventSink = null
-
-        if (sessionId != null) {
-            scope.launch {
+            try {
+                val packages = allowlist.ifEmpty { allowlistRepository.getPackageNames() }
+                AccessibilitySessionBridge.publishAllowlist(packages)
+                if (packages.isEmpty()) {
+                    AccessibilitySessionBridge.recordError("fgs: пустой allowlist при старте")
+                    AccessibilitySessionBridge.clearSessionRuntime()
+                    stopSelf()
+                    return@launch
+                }
+                val consent = consentStore.read()
+                repository.upsertSession(
+                    SessionInfo(
+                        id = sessionId,
+                        targetPackage = packages.sorted().joinToString(","),
+                        startedAtMs = System.currentTimeMillis(),
+                        status = SessionStatus.ACTIVE,
+                        aiAnalysisOptIn = consent.aiAnalysisOptIn,
+                    ),
+                )
                 repository.appendEvent(
                     ObserverEvent(
                         id = UUID.randomUUID().toString(),
                         sessionId = sessionId,
                         timestampMs = System.currentTimeMillis(),
                         source = EventSource.SYSTEM,
-                        type = "session_stopped",
-                        payloadJson = "{}",
+                        type = "session_started",
+                        payloadJson = buildJsonObject {
+                            put("allowlist", JsonArray(packages.map { JsonPrimitive(it) }))
+                            put("passwordMask", PasswordMasker.MASK)
+                        }.toString(),
                     ),
                 )
-                repository.stopSession(sessionId, System.currentTimeMillis())
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError(
+                    "fgs.session: ${t.javaClass.simpleName}: ${t.message}",
+                )
+                AccessibilitySessionBridge.clearSessionRuntime()
+                stopSelf()
+            }
+        }
+    }
+
+    private fun stopSession() {
+        val sessionId = AccessibilitySessionBridge.activeSessionId
+        AccessibilitySessionBridge.clearSessionRuntime()
+
+        if (sessionId != null) {
+            scope.launch {
+                try {
+                    repository.appendEvent(
+                        ObserverEvent(
+                            id = UUID.randomUUID().toString(),
+                            sessionId = sessionId,
+                            timestampMs = System.currentTimeMillis(),
+                            source = EventSource.SYSTEM,
+                            type = "session_stopped",
+                            payloadJson = "{}",
+                        ),
+                    )
+                    repository.stopSession(sessionId, System.currentTimeMillis())
+                } catch (t: Throwable) {
+                    AccessibilitySessionBridge.recordError(
+                        "fgs.stop: ${t.javaClass.simpleName}: ${t.message}",
+                    )
+                }
             }
         }
 
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+            // ignore
+        }
         stopSelf()
     }
 
@@ -200,20 +241,42 @@ class SessionRecordingService : Service() {
         private const val CHANNEL_ID = "session_journal_quiet"
         private const val NOTIFICATION_ID = 42
 
+        fun canPostNotifications(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 33) return true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+            return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
         fun start(context: Context, sessionId: String, allowlist: List<String>) {
             val intent = Intent(context, SessionRecordingService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 putStringArrayListExtra(EXTRA_ALLOWLIST, ArrayList(allowlist))
             }
-            context.startForegroundService(intent)
+            try {
+                context.startForegroundService(intent)
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError(
+                    "fgs.startService: ${t.javaClass.simpleName}: ${t.message}",
+                )
+            }
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, SessionRecordingService::class.java).apply {
                 action = ACTION_STOP
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError(
+                    "fgs.stopService: ${t.javaClass.simpleName}: ${t.message}",
+                )
+            }
         }
     }
 }
