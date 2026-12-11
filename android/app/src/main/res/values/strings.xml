@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">app-observer</string>
+    <string name="session_notification_channel">Журнал событий</string>
+    <string name="session_notification_channel_desc">Тихое служебное уведомление о сборе событий интерфейса. Без записи экрана и микрофона.</string>
+    <string name="session_notification_title">Сбор событий активен</string>
+    <string name="session_notification_text">Только события UI. Экран и микрофон выключены.</string>
+</resources>

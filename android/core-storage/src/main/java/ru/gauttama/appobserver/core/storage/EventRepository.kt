@@ -1,0 +1,57 @@
+package ru.gauttama.appobserver.core.storage
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import ru.gauttama.appobserver.core.model.BufferBudgets
+import ru.gauttama.appobserver.core.model.ObserverEvent
+import ru.gauttama.appobserver.core.model.PiiMasker
+import ru.gauttama.appobserver.core.model.SessionInfo
+
+class EventRepository(
+    private val eventDao: EventDao,
+    private val sessionDao: SessionDao,
+    private val budgets: BufferBudgets = BufferBudgets(),
+) {
+    /**
+     * Единственная точка записи события: маскирование **до** Room
+     * (приоритет выше throttle/выгрузки на вызывающей стороне тоже соблюдается).
+     */
+    suspend fun appendEvent(event: ObserverEvent) {
+        val sanitized = event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+        eventDao.insert(EventEntity.fromDomain(sanitized))
+        enforceBudgets()
+    }
+
+    fun observeEvents(sessionId: String): Flow<List<ObserverEvent>> =
+        eventDao.observeBySession(sessionId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun listEvents(sessionId: String): List<ObserverEvent> =
+        eventDao.listBySession(sessionId).map { it.toDomain() }
+
+    suspend fun listEventsLimited(sessionId: String, limit: Int): List<ObserverEvent> =
+        listEvents(sessionId).take(limit)
+
+    suspend fun upsertSession(session: SessionInfo) {
+        sessionDao.upsert(SessionEntity.fromDomain(session))
+    }
+
+    suspend fun stopSession(sessionId: String, endedAtMs: Long) {
+        sessionDao.markStopped(sessionId, endedAtMs)
+    }
+
+    fun observeSessions(): Flow<List<SessionInfo>> =
+        sessionDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    suspend fun deleteAllLocalData() {
+        eventDao.deleteAll()
+        sessionDao.deleteAll()
+    }
+
+    suspend fun enforceBudgets(nowMs: Long = System.currentTimeMillis()) {
+        eventDao.deleteOlderThan(nowMs - budgets.ttlMs)
+        val total = eventDao.countAll()
+        if (total > budgets.maxEvents) {
+            eventDao.deleteOldest(total - budgets.maxEvents)
+        }
+    }
+}

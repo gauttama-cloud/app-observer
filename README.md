@@ -1,1 +1,41 @@
 # app-observer
+
+Незаметный наблюдатель за целевым Android-приложением для **реальных пользователей**: единый событийный журнал на общей временной шкале без постоянной записи экрана и звука.
+
+> Root и adb **не используются**. MediaProjection и голос **выключены по умолчанию**. Цифры и ПДн маскируются **до Room**. Выгрузка — любая сеть (бюджет МБ на mobile). Дистрибуция — **свой канал / MDM**.
+
+## Структура
+
+```
+android/   # клиент: app, core-model, core-storage, collector-*
+server/    # Ktor + PostgreSQL, EventQueue/EventSink
+docs/      # архитектура (RU)
+```
+
+## Стек
+
+| Слой | Технологии |
+|------|------------|
+| Android | Kotlin, Compose, Hilt, Room, Coroutines/Flow, WorkManager, Ktor Client |
+| Server | Kotlin, Ktor, Exposed, PostgreSQL, docker-compose |
+
+## Быстрый старт
+
+```bash
+# Android
+cd android && ./gradlew :app:assembleDebug :core-model:test
+
+# Server
+cd server
+docker compose up -d
+./gradlew test run
+```
+
+## Документация
+
+- [Архитектура](docs/architecture.md) — согласие, allowlist, throttle, выгрузка, EventQueue
+- [Тест на телефоне](docs/testing-on-device.md) — установка debug APK, Accessibility, экспорт сессии
+
+## CI
+
+GitHub Actions: assembleDebug + тесты + pre-release `v0.1.0-debug.N` с `app-observer-debug.apk`.

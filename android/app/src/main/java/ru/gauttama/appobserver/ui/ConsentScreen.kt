@@ -1,0 +1,65 @@
+package ru.gauttama.appobserver.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/**
+ * Экран явного информированного согласия.
+ */
+@Composable
+fun ConsentScreen(
+    selectedAppsSummary: String,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Согласие на наблюдение", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "app-observer собирает события интерфейса только выбранных целевых приложений " +
+                "через AccessibilityService. Остальные пакеты полностью игнорируются " +
+                "(не пишутся в журнал и не обрабатываются). " +
+                "Постоянная запись экрана и микрофона не ведётся — только отдельный явный opt-in.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Сейчас в allowlist: $selectedAppsSummary. " +
+                "Пустой список означает, что сбор выключен, пока вы не отметите приложения после согласия.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Маскирование на устройстве до сохранения: все цифры заменяются на «#»; " +
+                "email, телефоны, ФИО, адреса, карты, токены/пароли и параметры URL маскируются.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Данные буферизуются локально и выгружаются пакетами с gzip. " +
+                "Допускается любая сеть; Wi‑Fi предпочтителен; на mobile — дневной лимит МБ. " +
+                "Можно отозвать согласие и удалить локальные данные (включая allowlist).",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Дистрибуция: из‑за политики Google Play в отношении AccessibilityService " +
+                "приложение рассчитано на собственный канал / MDM, не на публичный Play.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = onAccept) { Text("Принимаю") }
+        OutlinedButton(onClick = onDecline) { Text("Отклонить") }
+    }
+}

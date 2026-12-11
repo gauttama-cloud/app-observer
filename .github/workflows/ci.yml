@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+  pull_request:
+    branches: [main, develop]
+
+# Разделяем push и pull_request, чтобы взаимно не отменять друг друга.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android assembleDebug
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble debug
+        # Retry: Maven Central иногда отвечает 429 при параллельных push+PR runs.
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if ./gradlew :app:assembleDebug :core-model:test --stacktrace; then
+              exit 0
+            fi
+            echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
+            sleep $((i * 20))
+          done
+          exit 1
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  publish-debug-apk:
+    name: Publish debug APK pre-release
+    needs: android
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-apk
+          path: dist
+
+      - name: Prepare release asset
+        run: |
+          mkdir -p release
+          cp dist/app-debug.apk release/app-observer-debug.apk
+          ls -lh release/app-observer-debug.apk
+
+      - name: Create GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-debug.${{ github.run_number }}
+          name: Debug APK v0.1.0-debug.${{ github.run_number }}
+          body: |
+            Тестовый debug APK для установки на телефон (Realme C75 / Android 14).
+
+            - Файл: `app-observer-debug.apk` (подпись debug-ключом)
+            - Инструкция: [docs/testing-on-device.md](https://github.com/gauttama-cloud/app-observer/blob/feature/skeleton/docs/testing-on-device.md)
+            - Скачивание без логина GitHub (публичный репозиторий)
+
+            Commit: `${{ github.sha }}`
+          prerelease: true
+          files: release/app-observer-debug.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  server:
+    name: Server build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if ./gradlew test build --stacktrace; then
+              exit 0
+            fi
+            echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
+            sleep $((i * 20))
+          done
+          exit 1
