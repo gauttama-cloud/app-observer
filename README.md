@@ -7,11 +7,13 @@
 ## Структура
 
 ```
-android/           # клиент: app, core-model, core-storage, collector-*
+android/           # клиент: app, core-model, core-storage, collector-*, operator-bot
 server/            # Ktor + PostgreSQL, EventQueue/EventSink
 tools/results-ui/  # read-only веб-просмотр прогонов (Preact + Hono)
 docs/              # архитектура (RU)
 ```
+
+`operator-bot` — робот-эмулятор пользователя (навигация MSK Field). Не подключён к `:app`; Observer только наблюдает. Заказы/оплаты запрещены.
 
 ## Стек
 
@@ -24,7 +26,7 @@ docs/              # архитектура (RU)
 
 ```bash
 # Android
-cd android && ./gradlew :app:assembleDebug :core-model:test
+cd android && ./gradlew :app:assembleDebug :core-model:test :operator-bot:test
 
 # Server
 cd server

@@ -37,9 +37,12 @@ android/
   collector-accessibility/     # фильтр packageNames + код
   collector-voice/             # opt-in stub
   collector-screen/            # opt-in stub
+  operator-bot/                # робот-эмулятор (тапы/навигация); НЕ зависимость :app
 server/                        # + GET /config (suggested packages)
 docs/
 ```
+
+**OperatorBot** (`:operator-bot`) — отдельный модуль для стендовых сценариев MSK Field. App Observer остаётся строго read-only; управляющий код только в OperatorBot. Бот **не** оформляет заказы/оплаты (safety-gate). Протокол корреляции: [operator-bot-correlation.md](operator-bot-correlation.md).
 
 ### Allowlist целевых приложений
 
@@ -205,7 +208,7 @@ Accessibility вне сценариев a11y часто отклоняется P
 
 ## План следующих этапов
 
-1. Жесты оператора без root.
+1. OperatorBot: прод-драйвер устройства + проброс `operatorActionId` в Observer (см. [operator-bot-correlation.md](operator-bot-correlation.md)).
 2. Opt-in экран/голос по триггеру.
 3. Адаптивный бюджет трафика и метрики сжатия.
 4. Kafka/Redis Streams за `EventQueue`.
