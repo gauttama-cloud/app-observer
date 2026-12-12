@@ -8,15 +8,14 @@ package ru.gauttama.appobserver.core.model
  * - выгрузка на сервер при выключенной маске **запрещена** (серверный `payloadsMasked`
  *   не ослабляем).
  *
- * Авто-возврат: через [AUTO_REENABLE_MS] и при старте новой сессии.
+ * Состояние **persist** (SharedPreferences через ConsentStore): остаётся выключенным,
+ * пока пользователь сам не включит тоггл обратно. Нет авто-возврата по таймеру и
+ * нет сброса при старте сессии.
  */
 object LocalMaskingPolicy {
 
-    /** Таймаут авто-возврата маскировки после ручного отключения (отладка). */
-    const val AUTO_REENABLE_MS: Long = 30L * 60L * 1000L
-
     data class State(
-        /** false = пользователь временно выключил маскировку. */
+        /** false = пользователь выключил маскировку (отладка). */
         val maskingEnabled: Boolean = true,
         /** Когда выключили (wall-clock UTC ms); null если маска включена. */
         val disabledAtMs: Long? = null,
@@ -32,41 +31,22 @@ object LocalMaskingPolicy {
 
     fun defaultState(): State = State(maskingEnabled = true, disabledAtMs = null)
 
-    /** Маскировка активна сейчас (с учётом таймаута). Fail-closed при битом state. */
-    fun isMaskingActive(state: State, nowMs: Long): Boolean {
+    /** Маскировка активна ровно когда [State.maskingEnabled]. Fail-closed при битом state. */
+    fun isMaskingActive(state: State, nowMs: Long = 0L): Boolean {
         if (state.maskingEnabled) return true
-        val disabledAt = state.disabledAtMs ?: return true
-        if (nowMs < disabledAt) return true
-        return nowMs - disabledAt >= AUTO_REENABLE_MS
+        // Выключено пользователем — остаётся выкл независимо от времени.
+        if (state.disabledAtMs != null) return false
+        // Битый state (enabled=false без timestamp) → fail-closed: считаем маску вкл.
+        return true
     }
 
     /** Выгрузка на сервер разрешена только пока маска активна. */
-    fun canUpload(state: State, nowMs: Long): Boolean = isMaskingActive(state, nowMs)
+    fun canUpload(state: State, nowMs: Long = 0L): Boolean = isMaskingActive(state, nowMs)
 
     fun disable(nowMs: Long): State =
         State(maskingEnabled = false, disabledAtMs = nowMs)
 
     fun enable(): State = defaultState()
-
-    /** Старт новой сессии всегда возвращает маскировку. */
-    fun onSessionStart(state: State): State =
-        if (state.maskingEnabled) state else enable()
-
-    /**
-     * Если таймаут истёк — вернуть включённую маску.
-     * Иначе оставить state без изменений.
-     */
-    fun tick(state: State, nowMs: Long): State {
-        if (state.maskingEnabled) return state
-        return if (isMaskingActive(state, nowMs)) enable() else state
-    }
-
-    fun remainingDisabledMs(state: State, nowMs: Long): Long {
-        if (state.maskingEnabled) return 0L
-        val disabledAt = state.disabledAtMs ?: return 0L
-        val elapsed = (nowMs - disabledAt).coerceAtLeast(0L)
-        return (AUTO_REENABLE_MS - elapsed).coerceAtLeast(0L)
-    }
 }
 
 /**
@@ -82,16 +62,11 @@ object LocalMaskingGate {
 
     fun snapshot(): LocalMaskingPolicy.State = state
 
-    fun isMaskingActive(nowMs: Long = System.currentTimeMillis()): Boolean {
-        val next = LocalMaskingPolicy.tick(state, nowMs)
-        if (next != state) {
-            apply(next, nowMs, reason = "auto_reenable_timeout")
-        }
-        return LocalMaskingPolicy.isMaskingActive(state, nowMs)
-    }
+    fun isMaskingActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        LocalMaskingPolicy.isMaskingActive(state, nowMs)
 
     fun canUpload(nowMs: Long = System.currentTimeMillis()): Boolean =
-        LocalMaskingPolicy.canUpload(snapshotAfterTick(nowMs), nowMs)
+        LocalMaskingPolicy.canUpload(state, nowMs)
 
     fun setMaskingEnabled(enabled: Boolean, nowMs: Long = System.currentTimeMillis()) {
         val next = if (enabled) {
@@ -102,26 +77,8 @@ object LocalMaskingGate {
         apply(next, nowMs, reason = if (enabled) "user_enable" else "user_disable")
     }
 
-    fun onSessionStart(nowMs: Long = System.currentTimeMillis()) {
-        val next = LocalMaskingPolicy.onSessionStart(state)
-        if (next != state) {
-            apply(next, nowMs, reason = "session_start")
-        } else {
-            // Даже если уже включено — tick на всякий случай.
-            snapshotAfterTick(nowMs)
-        }
-    }
-
     fun resetToDefault() {
         apply(LocalMaskingPolicy.defaultState(), System.currentTimeMillis(), reason = "reset")
-    }
-
-    private fun snapshotAfterTick(nowMs: Long): LocalMaskingPolicy.State {
-        val next = LocalMaskingPolicy.tick(state, nowMs)
-        if (next != state) {
-            apply(next, nowMs, reason = "auto_reenable_timeout")
-        }
-        return state
     }
 
     /** Последняя причина смены (для локального лога UI/сервиса). */

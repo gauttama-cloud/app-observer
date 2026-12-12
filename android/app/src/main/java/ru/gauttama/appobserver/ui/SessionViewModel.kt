@@ -55,7 +55,7 @@ data class SessionUiState(
     val screenCaptureEnabled: Boolean = false,
     /**
      * Отладочный тоггл «отключить маскировку» (true = маска выкл).
-     * По умолчанию false; сбрасывается на старте сессии; авто-возврат 30 мин.
+     * По умолчанию false (маска вкл); persist до явного включения пользователем.
      */
     val maskingDisabledDebug: Boolean = false,
     val voiceEnabled: Boolean = false,
@@ -309,8 +309,8 @@ class SessionViewModel @Inject constructor(
 
     /**
      * Отладочный тоггл: отключить маскировку ПДн локально.
-     * Выгрузка на Beget при выключенной маске блокируется. Авто-возврат 30 мин;
-     * старт сессии всегда включает маску обратно.
+     * Выгрузка на Beget при выключенной маске блокируется.
+     * Состояние persist: остаётся выкл, пока пользователь сам не включит.
      */
     fun setMaskingDisabledDebug(disabled: Boolean) {
         consentStore.setMaskingDisabled(disabled)
@@ -318,7 +318,7 @@ class SessionViewModel @Inject constructor(
             it.copy(
                 maskingDisabledDebug = consentStore.isMaskingDisableToggleOn(),
                 statusMessage = if (disabled) {
-                    "МАСКИРОВКА ВЫКЛ (отладка). Выгрузка на сервер заблокирована. Авто-вкл через 30 мин / при старте сессии."
+                    "МАСКИРОВКА ВЫКЛ (отладка). Выгрузка на сервер заблокирована. Включите тоггл сами, чтобы вернуть маску."
                 } else {
                     "Маскировка включена. Выгрузка снова разрешена."
                 },
@@ -473,8 +473,8 @@ class SessionViewModel @Inject constructor(
         }
         val allowlist = snapshot.allowlist
         val sessionId = UUID.randomUUID().toString()
-        // Новая сессия → маскировка всегда вкл (тоггл отладки сбрасывается).
-        consentStore.onSessionStartResetMasking()
+        // Тоггл маскировки persist: старт сессии его не сбрасывает.
+        val maskingOff = consentStore.isMaskingDisableToggleOn()
         SessionRecordingService.start(context, sessionId, allowlist.toList())
         _state.update {
             it.copy(
@@ -482,7 +482,7 @@ class SessionViewModel @Inject constructor(
                 sessionId = sessionId,
                 eventCount = 0,
                 notificationsGranted = true,
-                maskingDisabledDebug = false,
+                maskingDisabledDebug = maskingOff,
                 statusMessage = statusFor(true, allowlist, true, sessionId, 0),
             )
         }

@@ -5,7 +5,6 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ru.gauttama.appobserver.core.model.ConsentState
 import ru.gauttama.appobserver.core.model.LocalMaskingGate
-import ru.gauttama.appobserver.core.model.LocalMaskingPolicy
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -14,7 +13,8 @@ import javax.inject.Singleton
  * Позже — DataStore + серверная фиксация версии политики.
  *
  * Также держит отладочный флаг «маскировка выкл» (не часть пользовательского согласия):
- * по умолчанию маска вкл; при старте сессии сбрасывается; авто-возврат 30 мин.
+ * по умолчанию маска вкл; выбранное состояние **persist** до явного тоггла пользователя
+ * (нет авто-возврата по таймеру и нет сброса при старте сессии).
  */
 @Singleton
 class ConsentStore @Inject constructor(
@@ -23,7 +23,7 @@ class ConsentStore @Inject constructor(
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     init {
-        // Подтянуть сохранённый debug-флаг (с учётом таймаута) в процессный gate.
+        // Подтянуть сохранённый debug-флаг в процессный gate (между перезапусками приложения).
         syncMaskingGateFromPrefs(System.currentTimeMillis())
         LocalMaskingGate.onChanged = { state, active ->
             Log.w(
@@ -76,7 +76,7 @@ class ConsentStore @Inject constructor(
     }
 
     /**
-     * @return true если маскировка сейчас активна (с учётом авто-возврата).
+     * @return true если маскировка сейчас активна (persist-состояние пользователя).
      */
     fun isMaskingActive(nowMs: Long = System.currentTimeMillis()): Boolean {
         syncMaskingGateFromPrefs(nowMs)
@@ -94,7 +94,7 @@ class ConsentStore @Inject constructor(
                 .putLong(KEY_MASKING_DISABLED_AT, nowMs)
                 .apply()
             LocalMaskingGate.setMaskingEnabled(false, nowMs)
-            Log.w(TAG, "masking DISABLED for debug at=$nowMs (upload blocked, auto ${LocalMaskingPolicy.AUTO_REENABLE_MS}ms)")
+            Log.w(TAG, "masking DISABLED for debug at=$nowMs (upload blocked until user re-enables)")
         } else {
             prefs.edit()
                 .putBoolean(KEY_MASKING_DISABLED, false)
@@ -103,18 +103,6 @@ class ConsentStore @Inject constructor(
             LocalMaskingGate.setMaskingEnabled(true, nowMs)
             Log.i(TAG, "masking ENABLED")
         }
-    }
-
-    /** Старт сессии: всегда вернуть маскировку (тоггл выкл). */
-    fun onSessionStartResetMasking(nowMs: Long = System.currentTimeMillis()) {
-        if (prefs.getBoolean(KEY_MASKING_DISABLED, false)) {
-            Log.i(TAG, "session start → force masking ON")
-        }
-        prefs.edit()
-            .putBoolean(KEY_MASKING_DISABLED, false)
-            .remove(KEY_MASKING_DISABLED_AT)
-            .apply()
-        LocalMaskingGate.onSessionStart(nowMs)
     }
 
     private fun syncMaskingGateFromPrefs(nowMs: Long) {
@@ -126,16 +114,11 @@ class ConsentStore @Inject constructor(
             return
         }
         val at = prefs.getLong(KEY_MASKING_DISABLED_AT, -1L)
-        if (at <= 0L || nowMs - at >= LocalMaskingPolicy.AUTO_REENABLE_MS) {
-            // Таймаут или битое состояние → fail-closed: маска вкл.
-            prefs.edit()
-                .putBoolean(KEY_MASKING_DISABLED, false)
-                .remove(KEY_MASKING_DISABLED_AT)
-                .apply()
-            LocalMaskingGate.setMaskingEnabled(true, nowMs)
-            Log.i(TAG, "masking auto-reenabled (timeout or stale prefs)")
-        } else if (LocalMaskingGate.snapshot().maskingEnabled) {
-            LocalMaskingGate.setMaskingEnabled(false, at)
+        val disabledAt = if (at > 0L) at else nowMs
+        if (LocalMaskingGate.snapshot().maskingEnabled ||
+            LocalMaskingGate.snapshot().disabledAtMs != disabledAt
+        ) {
+            LocalMaskingGate.setMaskingEnabled(false, disabledAt)
         }
     }
 
