@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import ru.gauttama.appobserver.config.ObserverSettingsStore
+import ru.gauttama.appobserver.core.model.LocalMaskingGate
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.core.storage.ObserverDatabase
@@ -48,6 +49,15 @@ class SessionUploadWorker @AssistedInject constructor(
             // URL или ключ не заданы: не падаем, события остаются в Room.
             if (!effective.isServerConfigured || !uploadClient.isConfigured) {
                 Log.i(TAG, "Сервер/ключ не настроены — выгрузка пропущена, буфер сохранён ($sessionId)")
+                return Result.success()
+            }
+
+            // Отладка: маска выключена → сырые данные на сервер не уходят (fail-closed).
+            if (!LocalMaskingGate.canUpload()) {
+                Log.w(
+                    TAG,
+                    "LocalMaskingGate: маскировка выкл — выгрузка событий/кадров ЗАБЛОКИРОВАНА ($sessionId)",
+                )
                 return Result.success()
             }
 
