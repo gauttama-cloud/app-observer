@@ -30,35 +30,36 @@ class LocalMaskingPolicyTest {
     }
 
     @Test
-    fun `disable blocks upload until re-enabled`() {
+    fun `disable blocks upload until user re-enables`() {
         val t0 = 1_000_000L
         val disabled = LocalMaskingPolicy.disable(t0)
         assertFalse(disabled.maskingEnabled)
         assertFalse(LocalMaskingPolicy.isMaskingActive(disabled, t0))
         assertFalse(LocalMaskingPolicy.canUpload(disabled, t0))
         assertFalse(LocalMaskingPolicy.canUpload(disabled, t0 + 60_000L))
+        val enabled = LocalMaskingPolicy.enable()
+        assertTrue(LocalMaskingPolicy.canUpload(enabled, t0 + 120_000L))
     }
 
     @Test
-    fun `auto reenable after timeout`() {
+    fun `OFF stays OFF after long time`() {
         val t0 = 5_000_000L
         val disabled = LocalMaskingPolicy.disable(t0)
-        val almost = t0 + LocalMaskingPolicy.AUTO_REENABLE_MS - 1
-        assertFalse(LocalMaskingPolicy.isMaskingActive(disabled, almost))
-        val after = t0 + LocalMaskingPolicy.AUTO_REENABLE_MS
-        assertTrue(LocalMaskingPolicy.isMaskingActive(disabled, after))
-        assertTrue(LocalMaskingPolicy.canUpload(disabled, after))
-        val ticked = LocalMaskingPolicy.tick(disabled, after)
-        assertTrue(ticked.maskingEnabled)
-        assertEquals(null, ticked.disabledAtMs)
+        val later = t0 + 24L * 60L * 60L * 1000L // сутки
+        assertFalse(LocalMaskingPolicy.isMaskingActive(disabled, later))
+        assertFalse(LocalMaskingPolicy.canUpload(disabled, later))
+        assertFalse(disabled.maskingEnabled)
+        assertEquals(t0, disabled.disabledAtMs)
     }
 
     @Test
-    fun `session start forces masking on`() {
+    fun `OFF stays OFF across simulated new session timestamps`() {
         val disabled = LocalMaskingPolicy.disable(10L)
-        val next = LocalMaskingPolicy.onSessionStart(disabled)
-        assertTrue(next.maskingEnabled)
-        assertTrue(LocalMaskingPolicy.canUpload(next, 20L))
+        // Старты «новых сессий» больше не трогают state — только пользователь.
+        assertFalse(LocalMaskingPolicy.isMaskingActive(disabled, 20L))
+        assertFalse(LocalMaskingPolicy.canUpload(disabled, 20L))
+        assertFalse(LocalMaskingPolicy.isMaskingActive(disabled, 999_999L))
+        assertFalse(LocalMaskingPolicy.canUpload(disabled, 999_999L))
     }
 
     @Test
@@ -72,32 +73,24 @@ class LocalMaskingPolicyTest {
     }
 
     @Test
-    fun `gate auto reenable via isMaskingActive tick`() {
+    fun `gate OFF does not auto reenable over time`() {
         val t0 = 1_000L
         LocalMaskingGate.setMaskingEnabled(false, t0)
         assertFalse(LocalMaskingGate.canUpload(t0 + 1))
-        assertTrue(LocalMaskingGate.isMaskingActive(t0 + LocalMaskingPolicy.AUTO_REENABLE_MS))
-        assertTrue(LocalMaskingGate.snapshot().maskingEnabled)
-        assertTrue(LocalMaskingGate.canUpload(t0 + LocalMaskingPolicy.AUTO_REENABLE_MS))
+        val dayLater = t0 + 24L * 60L * 60L * 1000L
+        assertFalse(LocalMaskingGate.isMaskingActive(dayLater))
+        assertFalse(LocalMaskingGate.snapshot().maskingEnabled)
+        assertFalse(LocalMaskingGate.canUpload(dayLater))
+        assertEquals("user_disable", LocalMaskingGate.lastChangeReason)
     }
 
     @Test
-    fun `gate onSessionStart reenables`() {
+    fun `gate OFF survives new session wall clock without user toggle`() {
         LocalMaskingGate.setMaskingEnabled(false, 50L)
-        LocalMaskingGate.onSessionStart(60L)
-        assertTrue(LocalMaskingGate.snapshot().maskingEnabled)
-        assertTrue(LocalMaskingGate.canUpload(60L))
-        assertEquals("session_start", LocalMaskingGate.lastChangeReason)
-    }
-
-    @Test
-    fun `remainingDisabledMs counts down`() {
-        val t0 = 10_000L
-        val s = LocalMaskingPolicy.disable(t0)
-        assertEquals(
-            LocalMaskingPolicy.AUTO_REENABLE_MS - 1_000L,
-            LocalMaskingPolicy.remainingDisabledMs(s, t0 + 1_000L),
-        )
-        assertEquals(0L, LocalMaskingPolicy.remainingDisabledMs(LocalMaskingPolicy.enable(), t0))
+        // Нет onSessionStart — состояние должно остаться OFF.
+        assertFalse(LocalMaskingGate.snapshot().maskingEnabled)
+        assertFalse(LocalMaskingGate.canUpload(60L))
+        assertFalse(LocalMaskingGate.canUpload(1_000_000L))
+        assertEquals("user_disable", LocalMaskingGate.lastChangeReason)
     }
 }
