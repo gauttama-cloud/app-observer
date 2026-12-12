@@ -141,6 +141,9 @@ fun Application.module(
         }
     }
 
+    if (testing) {
+        System.setProperty("app.observer.testing", "true")
+    }
     DatabaseFactory.init(testing = testing)
 
     if (startAnalysisWorker) {

@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { createPool, type Db } from "../server/db.js";
 import { gestureKind } from "../server/gestures.js";
-import { getSessionDetail, listPackages, listSessions } from "../server/queries.js";
+import {
+  compareSessions,
+  getFrameImage,
+  getSessionDetail,
+  listDevices,
+  listPackages,
+  listSessions,
+} from "../server/queries.js";
 
 const RO_URL =
   process.env.DATABASE_URL ||
@@ -20,40 +27,60 @@ describe("results-ui queries (Postgres seed)", () => {
     await db.end();
   });
 
-  it("lists packages from data (universal, not hard-coded)", async () => {
+  it("lists packages and devices (universal)", async () => {
     const packages = await listPackages(db);
     assert.ok(packages.includes("com.miui.calculator"));
     assert.ok(packages.includes("com.example.maps"));
-    assert.ok(!packages.includes("com.mts.msk.field") || true); // may exist from other seeds
+    const devices = await listDevices(db);
+    assert.ok(devices.includes("demo-device-a"));
   });
 
-  it("filters sessions by package and status", async () => {
+  it("filters sessions by package, device, event type", async () => {
     const byPkg = await listSessions(db, { packageName: "com.miui.calculator" });
     assert.equal(byPkg.length, 1);
     assert.equal(byPkg[0].id, "demo-results-calc-1");
-    assert.ok((byPkg[0].avgLatencyMs ?? 0) > 0);
+    assert.ok(byPkg[0].frameCount >= 1);
 
-    const errors = await listSessions(db, { status: "ERROR" });
-    assert.ok(errors.some((s) => s.id === "demo-results-fail-1"));
+    const byDevice = await listSessions(db, { deviceToken: "demo-device-b" });
+    assert.ok(byDevice.some((s) => s.id === "demo-results-maps-1"));
+
+    const byType = await listSessions(db, { eventType: "session_error" });
+    assert.ok(byType.some((s) => s.id === "demo-results-fail-1"));
   });
 
-  it("session detail: gestures, latency, timeline, success flag", async () => {
+  it("session detail: taps latency, heatmap, frames, hung", async () => {
     const detail = await getSessionDetail(db, "demo-results-calc-1");
     assert.ok(detail);
-    assert.deepEqual(detail!.apps.sort(), ["com.miui.calculator"]);
-    const kinds = detail!.gestures.map((g) => g.kind).sort();
-    assert.deepEqual(kinds, ["back", "input", "scroll", "swipe", "tap"]);
-    assert.ok(detail!.latency.length >= 4);
-    assert.ok(detail!.timeline.length >= 10);
+    assert.equal(detail!.live.mode, "frames");
+    assert.ok(detail!.frames.length >= 2);
+    assert.ok(detail!.tapLatencies.some((t) => t.latencyMs != null));
+    assert.ok(detail!.heatmap.length >= 1);
     assert.equal(detail!.stats.hungCount, 1);
     assert.equal(detail!.stats.success, false);
+    assert.ok(detail!.session.deviceToken);
   });
 
-  it("error session is not success", async () => {
+  it("serves masked frame bytes", async () => {
+    const detail = await getSessionDetail(db, "demo-results-calc-1");
+    assert.ok(detail && detail.frames[0]);
+    const img = await getFrameImage(db, "demo-results-calc-1", detail!.frames[0].id);
+    assert.ok(img);
+    assert.ok(img!.bytes.length > 20);
+    assert.match(img!.mime, /image\//);
+  });
+
+  it("compares two sessions", async () => {
+    const cmp = await compareSessions(db, "demo-results-calc-1", "demo-results-maps-1");
+    assert.ok(cmp);
+    assert.equal(cmp!.left.id, "demo-results-calc-1");
+    assert.equal(cmp!.right.id, "demo-results-maps-1");
+    assert.equal(typeof cmp!.delta.hungCount, "number");
+  });
+
+  it("fallback reconstructed when no frames", async () => {
     const detail = await getSessionDetail(db, "demo-results-fail-1");
     assert.ok(detail);
-    assert.equal(detail!.stats.success, false);
-    assert.equal(detail!.session.status, "ERROR");
+    assert.equal(detail!.live.mode, "reconstructed");
   });
 
   it("read-only role cannot write", async () => {

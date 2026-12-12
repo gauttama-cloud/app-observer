@@ -9,23 +9,35 @@ import android.util.Log
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventSource
+import ru.gauttama.appobserver.core.model.MaskedFrame
+import ru.gauttama.appobserver.core.model.MaskedFramePolicy
 import ru.gauttama.appobserver.core.model.ObserverEvent
 
 /**
- * Заглушка MediaProjection (opt-in, выключена по умолчанию).
- * Постоянная запись экрана не используется: только явное согласие пользователя
- * системы + отдельный флаг consent.screenCaptureOptIn.
+ * Opt-in захват экрана (по умолчанию выкл): MediaProjection + [MaskedScreenCapture].
+ * Наблюдатель пассивен — только VirtualDisplay, без тапов.
+ * Кадры маскируются на устройстве до выгрузки (см. [FramePixelMasker]).
  */
 class MediaProjectionStub(
     context: Context,
+    private val policy: MaskedFramePolicy = MaskedFramePolicy.DEFAULT,
 ) {
+    private val appContext = context.applicationContext
     private val manager =
-        context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        appContext.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    private val capture = MaskedScreenCapture(appContext, policy)
 
     @Volatile
     private var projection: MediaProjection? = null
 
+    @Volatile
+    private var onFrame: ((MaskedFrame) -> Unit)? = null
+
     fun createScreenCaptureIntent(): Intent = manager.createScreenCaptureIntent()
+
+    fun setFrameListener(listener: ((MaskedFrame) -> Unit)?) {
+        onFrame = listener
+    }
 
     fun onPermissionResult(resultCode: Int, data: Intent?): Boolean {
         if (resultCode != Activity.RESULT_OK || data == null) {
@@ -33,13 +45,36 @@ class MediaProjectionStub(
             return false
         }
         projection = manager.getMediaProjection(resultCode, data)
-        Log.i(TAG, "MediaProjection получен (заглушка, кадры не пишем)")
+        Log.i(TAG, "MediaProjection получен")
         return true
     }
 
+    fun startCapture(sessionId: String): Boolean {
+        val proj = projection ?: return false
+        capture.start(proj, sessionId) { frame ->
+            onFrame?.invoke(frame)
+        }
+        return true
+    }
+
+    fun updateCaptureContext(
+        packageName: String?,
+        screenClass: String?,
+        redactBounds: List<FramePixelMasker.RedactRect> = emptyList(),
+    ) {
+        capture.updateContext(packageName, screenClass, redactBounds)
+    }
+
+    fun notifyWindowChanged() = capture.requestCaptureOnWindowChange()
+
+    fun notifyGesture() = capture.requestCaptureOnGesture()
+
     fun isActive(): Boolean = projection != null
 
+    fun isCapturing(): Boolean = capture.isRunning()
+
     fun stop() {
+        capture.stop()
         runCatching { projection?.stop() }
         projection = null
     }
@@ -47,13 +82,13 @@ class MediaProjectionStub(
     fun startedEvent(sessionId: String): ObserverEvent = systemEvent(
         sessionId = sessionId,
         type = "screen_capture_started",
-        note = "MediaProjection stub: разрешение получено, запись кадров не реализована",
+        note = "MaskedScreenCapture: opt-in, маска до даунскейла, ${policy.maxWidthPx}px / ${policy.maxFps}fps",
     )
 
     fun stoppedEvent(sessionId: String): ObserverEvent = systemEvent(
         sessionId = sessionId,
         type = "screen_capture_stopped",
-        note = "MediaProjection stub остановлен",
+        note = "MaskedScreenCapture остановлен",
     )
 
     private fun systemEvent(sessionId: String, type: String, note: String) = ObserverEvent.create(
@@ -62,7 +97,10 @@ class MediaProjectionStub(
         type = type,
         payloadJson = buildJsonObject {
             put("note", note)
-            put("stub", true)
+            put("stub", false)
+            put("maskedFrames", true)
+            put("maxWidthPx", policy.maxWidthPx)
+            put("maxFps", policy.maxFps.toDouble())
         }.toString(),
     )
 

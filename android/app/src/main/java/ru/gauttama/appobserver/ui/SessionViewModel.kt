@@ -36,6 +36,7 @@ import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
 import ru.gauttama.appobserver.session.SessionRecordingService
+import ru.gauttama.appobserver.upload.FrameUploadBuffer
 import ru.gauttama.appobserver.upload.SessionUploadScheduler
 import java.util.UUID
 import javax.inject.Inject
@@ -279,6 +280,28 @@ class SessionViewModel @Inject constructor(
     }
 
     /**
+     * Тумблер замаскированных кадров экрана. По умолчанию выкл.
+     * Включение потребует системного согласия MediaProjection при старте захвата.
+     * Наблюдатель по-прежнему ничего не нажимает — только пассивный VirtualDisplay.
+     */
+    fun setScreenCaptureOptIn(enabled: Boolean) {
+        consentStore.setScreenCaptureOptIn(enabled)
+        if (!enabled) {
+            mediaProjectionStub.stop()
+        }
+        _state.update {
+            it.copy(
+                screenCaptureEnabled = enabled,
+                statusMessage = if (enabled) {
+                    "Кадры экрана вкл (opt-in). Маска ПДн до сжатия. Нужно разрешение системы."
+                } else {
+                    "Кадры экрана выкл."
+                },
+            )
+        }
+    }
+
+    /**
      * Тумблер on-device voice_frustration. По умолчанию выкл.
      * Включение требует RECORD_AUDIO (запрашивает UI); без on-device API не активируется.
      */
@@ -510,10 +533,23 @@ class SessionViewModel @Inject constructor(
         }
         val sessionId = _state.value.sessionId ?: return
         if (mediaProjectionStub.onPermissionResult(resultCode, data)) {
+            mediaProjectionStub.setFrameListener { frame ->
+                // Кадры уходят отдельным каналом выгрузки (не в events).
+                FrameUploadBuffer.enqueue(frame)
+            }
+            val started = mediaProjectionStub.startCapture(sessionId)
             viewModelScope.launch {
                 repository.appendEvent(mediaProjectionStub.startedEvent(sessionId))
             }
-            _state.update { it.copy(statusMessage = "MediaProjection: разовое согласие системы получено") }
+            _state.update {
+                it.copy(
+                    statusMessage = if (started) {
+                        "Захват замаскированных кадров запущен (пассивно)"
+                    } else {
+                        "MediaProjection есть, но захват не стартовал"
+                    },
+                )
+            }
         }
     }
 

@@ -55,3 +55,49 @@ data class EventsAcceptedDto(
     val duplicate: Boolean = false,
     val batchId: String? = null,
 )
+
+/** Загрузка одного замаскированного кадра (байты — base64). */
+@Serializable
+data class MaskedFrameUploadDto(
+    val id: String,
+    val sessionId: String,
+    val timestampMs: Long,
+    val seq: Long = 0L,
+    val width: Int,
+    val height: Int,
+    val mime: String = "image/jpeg",
+    val masked: Boolean,
+    val pixelateBlock: Int = 8,
+    val packageName: String? = null,
+    val screenClass: String? = null,
+    val bytesBase64: String,
+)
+
+@Serializable
+data class FramesBatchDto(
+    val frames: List<MaskedFrameUploadDto>,
+    val batchId: String? = null,
+)
+
+@Serializable
+data class FramesAcceptedDto(
+    val sessionId: String,
+    val accepted: Int,
+    val rejected: Int = 0,
+    val batchId: String? = null,
+)
+
+@Serializable
+data class FrameMetaDto(
+    val id: String,
+    val sessionId: String,
+    val timestampMs: Long,
+    val seq: Long,
+    val width: Int,
+    val height: Int,
+    val mime: String,
+    val masked: Boolean,
+    val pixelateBlock: Int,
+    val packageName: String? = null,
+    val screenClass: String? = null,
+)

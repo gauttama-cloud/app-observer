@@ -10,8 +10,9 @@ services:
       - "5432:5432"
     volumes:
       - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./sql/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
-      - ./sql/03-readonly-local.sql:/docker-entrypoint-initdb.d/03-readonly-local.sql:ro
+      - ./sql/frames-optional.sql:/docker-entrypoint-initdb.d/02-frames-optional.sql:ro
+      - ./sql/seed.sql:/docker-entrypoint-initdb.d/03-seed.sql:ro
+      - ./sql/03-readonly-local.sql:/docker-entrypoint-initdb.d/04-readonly-local.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app_observer -d app_observer"]
       interval: 3s

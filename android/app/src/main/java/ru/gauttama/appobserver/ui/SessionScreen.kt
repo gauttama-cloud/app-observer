@@ -156,6 +156,24 @@ fun SessionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Кадры экрана (замаскированные)", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "По умолчанию выкл. Пассивный MediaProjection: маска ПДн/цифр до сжатия, " +
+                            "затем 360px / до 0.5 fps + кадры по жестам. Наблюдатель ничего не нажимает.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = state.screenCaptureEnabled,
+                    onCheckedChange = viewModel::setScreenCaptureOptIn,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Голосовой триггер (мат)", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         if (state.voiceFrustrationAvailable) {

@@ -45,6 +45,13 @@ object DatabaseFactory {
                 IdempotencyTable,
                 AnalysisResultsTable,
             )
+            // session_frames — отдельный канал; на прод не поднимаем без явного флага.
+            // SQL: resources/db/optional/session_frames.sql (ручное применение).
+            val enableFrames = System.getenv("ENABLE_SESSION_FRAMES")
+                ?.equals("true", ignoreCase = true) == true
+            if (enableFrames || testing) {
+                SchemaUtils.createMissingTablesAndColumns(SessionFramesTable)
+            }
         }
     }
 }

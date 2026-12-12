@@ -109,13 +109,34 @@ class SessionUploadWorker @AssistedInject constructor(
                 if (events.size < batchSize) break
             }
 
-            if (totalEvents == 0) {
-                Log.i(TAG, "Нет невыгруженных событий ($sessionId)")
+            // Opt-in masked frames: отдельный канал; без ENABLE_SESSION_FRAMES сервер → 503.
+            val frames = FrameUploadBuffer.drain(limit = 20)
+            var frameBytes = 0L
+            if (frames.isNotEmpty()) {
+                runCatching {
+                    frameBytes = uploadClient.uploadFrames(
+                        sessionId = sessionId,
+                        frames = frames,
+                        deviceToken = deviceToken,
+                        gzip = useGzip,
+                    )
+                    totalBytes += frameBytes
+                    if (kind == NetworkKind.MOBILE) {
+                        mobileTrafficBudget.recordUpload(frameBytes)
+                    }
+                }.onFailure { e ->
+                    frames.forEach { FrameUploadBuffer.enqueue(it) }
+                    throw e
+                }
+            }
+
+            if (totalEvents == 0 && frames.isEmpty()) {
+                Log.i(TAG, "Нет невыгруженных событий/кадров ($sessionId)")
             } else {
                 Log.i(
                     TAG,
-                    "Выгружено $totalEvents событий ($kind, gzip=$useGzip, ~${totalBytes}B, " +
-                        "rounds=$rounds, aiOptIn=$consentAi)",
+                    "Выгружено $totalEvents событий + ${frames.size} кадров " +
+                        "($kind, gzip=$useGzip, ~${totalBytes}B, rounds=$rounds, aiOptIn=$consentAi)",
                 )
             }
             Result.success()

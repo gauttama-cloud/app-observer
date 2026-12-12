@@ -1,10 +1,13 @@
 const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 
-function token(): string {
+export function token(): string {
   if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get("token") ||
-    sessionStorage.getItem("results_ui_token") ||
-    "";
+  const fromQuery = new URLSearchParams(window.location.search).get("token");
+  if (fromQuery) {
+    sessionStorage.setItem("results_ui_token", fromQuery);
+    return fromQuery;
+  }
+  return sessionStorage.getItem("results_ui_token") || "";
 }
 
 export async function apiGet<T>(path: string): Promise<T> {

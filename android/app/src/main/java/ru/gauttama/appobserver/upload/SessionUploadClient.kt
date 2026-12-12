@@ -9,9 +9,11 @@ import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import ru.gauttama.appobserver.core.model.MaskedFrame
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.SessionInfo
 import java.io.ByteArrayOutputStream
+import java.util.Base64
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 
@@ -62,6 +64,53 @@ class SessionUploadClient(
         return bodyBytes.size.toLong()
     }
 
+    /**
+     * Отдельный канал кадров (не events). Только masked=true.
+     * Сервер должен иметь ENABLE_SESSION_FRAMES=true.
+     */
+    suspend fun uploadFrames(
+        sessionId: String,
+        frames: List<MaskedFrame>,
+        deviceToken: String,
+        gzip: Boolean,
+    ): Long {
+        require(isConfigured) { "server base URL not configured" }
+        require(frames.all { it.masked }) { "незамаскированные кадры нельзя выгружать" }
+        if (frames.isEmpty()) return 0L
+        val batchId = UUID.nameUUIDFromBytes(
+            (sessionId + ":frames:" + frames.joinToString(",") { it.id }).toByteArray(),
+        ).toString()
+        val payload = FramesBatch(
+            frames = frames.map { f ->
+                FrameWire(
+                    id = f.id,
+                    sessionId = f.sessionId,
+                    timestampMs = f.timestampMs,
+                    seq = f.seq,
+                    width = f.width,
+                    height = f.height,
+                    mime = f.mime,
+                    masked = true,
+                    pixelateBlock = f.pixelateBlock,
+                    packageName = f.packageName,
+                    screenClass = f.screenClass,
+                    bytesBase64 = Base64.getEncoder().encodeToString(f.bytes),
+                )
+            },
+            batchId = batchId,
+        )
+        val bodyText = json.encodeToString(payload)
+        val bodyBytes = if (gzip) gzipBytes(bodyText) else bodyText.toByteArray(Charsets.UTF_8)
+        httpClient.post("$baseUrl/sessions/$sessionId/frames") {
+            header(HEADER_DEVICE, deviceToken)
+            header(HEADER_IDEMPOTENCY, batchId)
+            if (gzip) header("Content-Encoding", "gzip")
+            contentType(ContentType.Application.Json)
+            setBody(bodyBytes)
+        }
+        return bodyBytes.size.toLong()
+    }
+
     private fun gzipBytes(text: String): ByteArray {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { gzip ->
@@ -74,6 +123,28 @@ class SessionUploadClient(
     data class EventsBatch(
         val events: List<ObserverEvent>,
         val batchId: String,
+    )
+
+    @Serializable
+    data class FramesBatch(
+        val frames: List<FrameWire>,
+        val batchId: String,
+    )
+
+    @Serializable
+    data class FrameWire(
+        val id: String,
+        val sessionId: String,
+        val timestampMs: Long,
+        val seq: Long,
+        val width: Int,
+        val height: Int,
+        val mime: String,
+        val masked: Boolean,
+        val pixelateBlock: Int,
+        val packageName: String? = null,
+        val screenClass: String? = null,
+        val bytesBase64: String,
     )
 
     companion object {

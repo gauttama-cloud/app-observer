@@ -13,30 +13,42 @@ type Session = {
   startedAtMs: number;
   endedAtMs: number | null;
   status: string;
+  deviceToken: string | null;
   eventCount: number;
   avgLatencyMs: number | null;
   hungCount: number;
+  frameCount: number;
 };
 
-type Props = {
-  base: string;
-};
+type Props = { base: string };
 
 export function SessionList({ base }: Props) {
   const [packages, setPackages] = useState<string[]>([]);
+  const [devices, setDevices] = useState<string[]>([]);
+  const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [pkg, setPkg] = useState("");
   const [status, setStatus] = useState("");
+  const [device, setDevice] = useState("");
+  const [sessionQ, setSessionQ] = useState("");
+  const [eventType, setEventType] = useState("");
+  const [fromLocal, setFromLocal] = useState("");
+  const [toLocal, setToLocal] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function load(nextPkg = pkg, nextStatus = status) {
+  async function load() {
     setLoading(true);
     setError(null);
     try {
       const q = new URLSearchParams();
-      if (nextPkg) q.set("package", nextPkg);
-      if (nextStatus) q.set("status", nextStatus);
+      if (pkg) q.set("package", pkg);
+      if (status) q.set("status", status);
+      if (device) q.set("device", device);
+      if (sessionQ) q.set("session", sessionQ);
+      if (eventType) q.set("eventType", eventType);
+      if (fromLocal) q.set("fromMs", String(new Date(fromLocal).getTime()));
+      if (toLocal) q.set("toMs", String(new Date(toLocal).getTime()));
       const qs = q.toString() ? `?${q}` : "";
       const data = await apiGet<{ sessions: Session[] }>(`/sessions${qs}`);
       setSessions(data.sessions);
@@ -51,6 +63,12 @@ export function SessionList({ base }: Props) {
     apiGet<{ packages: string[] }>("/packages")
       .then((d) => setPackages(d.packages))
       .catch(() => undefined);
+    apiGet<{ devices: string[] }>("/devices")
+      .then((d) => setDevices(d.devices))
+      .catch(() => undefined);
+    apiGet<{ types: string[] }>("/event-types")
+      .then((d) => setEventTypes(d.types))
+      .catch(() => undefined);
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -61,10 +79,13 @@ export function SessionList({ base }: Props) {
         <div class="brand">
           App Observer <span>· результаты</span>
         </div>
+        <a class="back-link" href={`${base}/compare`}>
+          Сравнение прогонов
+        </a>
       </header>
 
       <form
-        class="filters"
+        class="filters filters-wide"
         onSubmit={(e) => {
           e.preventDefault();
           load();
@@ -72,15 +93,26 @@ export function SessionList({ base }: Props) {
       >
         <div class="field">
           <label for="pkg">Приложение</label>
-          <select
-            id="pkg"
-            value={pkg}
-            onChange={(e) => setPkg((e.target as HTMLSelectElement).value)}
-          >
+          <select id="pkg" value={pkg} onChange={(e) => setPkg((e.target as HTMLSelectElement).value)}>
             <option value="">Все</option>
             {packages.map((p) => (
               <option key={p} value={p}>
                 {p}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div class="field">
+          <label for="device">Устройство</label>
+          <select
+            id="device"
+            value={device}
+            onChange={(e) => setDevice((e.target as HTMLSelectElement).value)}
+          >
+            <option value="">Все</option>
+            {devices.map((d) => (
+              <option key={d} value={d}>
+                {d}
               </option>
             ))}
           </select>
@@ -98,6 +130,48 @@ export function SessionList({ base }: Props) {
             <option value="ERROR">Ошибка</option>
           </select>
         </div>
+        <div class="field">
+          <label for="eventType">Тип события</label>
+          <select
+            id="eventType"
+            value={eventType}
+            onChange={(e) => setEventType((e.target as HTMLSelectElement).value)}
+          >
+            <option value="">Все</option>
+            {eventTypes.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div class="field">
+          <label for="session">Сессия (фрагмент id)</label>
+          <input
+            id="session"
+            value={sessionQ}
+            onInput={(e) => setSessionQ((e.target as HTMLInputElement).value)}
+            placeholder="demo-results-"
+          />
+        </div>
+        <div class="field">
+          <label for="from">С</label>
+          <input
+            id="from"
+            type="datetime-local"
+            value={fromLocal}
+            onInput={(e) => setFromLocal((e.target as HTMLInputElement).value)}
+          />
+        </div>
+        <div class="field">
+          <label for="to">По</label>
+          <input
+            id="to"
+            type="datetime-local"
+            value={toLocal}
+            onInput={(e) => setToLocal((e.target as HTMLInputElement).value)}
+          />
+        </div>
         <button class="btn" type="submit">
           Показать
         </button>
@@ -105,9 +179,7 @@ export function SessionList({ base }: Props) {
 
       {loading && <p class="loading">Загрузка…</p>}
       {error && <p class="error">{error}</p>}
-      {!loading && !error && sessions.length === 0 && (
-        <p class="empty">Прогонов нет</p>
-      )}
+      {!loading && !error && sessions.length === 0 && <p class="empty">Прогонов нет</p>}
 
       <div class="session-list">
         {sessions.map((s) => (
@@ -124,6 +196,8 @@ export function SessionList({ base }: Props) {
               <span>{formatTime(s.startedAtMs)}</span>
               <span>{s.eventCount} соб.</span>
               <span>ср. {formatMs(s.avgLatencyMs)}</span>
+              <span>кадров {s.frameCount}</span>
+              {s.deviceToken && <span>{s.deviceToken}</span>}
               {s.hungCount > 0 && <span class="badge bad">зависаний: {s.hungCount}</span>}
             </div>
           </a>
