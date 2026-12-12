@@ -65,15 +65,25 @@ api.get("/sessions", async (c) => {
   return c.json({ sessions });
 });
 
-/** Автоотчёт для начальства (JSON). Цифры в HTML-версии маскируются. */
+function parseLossParams(c: { req: { query: (k: string) => string | undefined } }) {
+  return {
+    hourlyRateRub: c.req.query("hourlyRate") ? Number(c.req.query("hourlyRate")) : undefined,
+    workDayHours: c.req.query("workDayHours") ? Number(c.req.query("workDayHours")) : undefined,
+    workDaysPerMonth: c.req.query("workDaysPerMonth")
+      ? Number(c.req.query("workDaysPerMonth"))
+      : undefined,
+  };
+}
+
+/** Автоотчёт для начальства (JSON). Id в HTML маскируются; потери — оценка. */
 api.get("/report", async (c) => {
-  const report = await buildManagementReport(db, parseSessionFilters(c));
+  const report = await buildManagementReport(db, parseSessionFilters(c), parseLossParams(c));
   return c.json(report);
 });
 
 /** Печатный HTML / «Сохранить как PDF». */
 api.get("/report.html", async (c) => {
-  const report = await buildManagementReport(db, parseSessionFilters(c));
+  const report = await buildManagementReport(db, parseSessionFilters(c), parseLossParams(c));
   return c.html(renderManagementReportHtml(report));
 });
 

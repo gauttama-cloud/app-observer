@@ -65,6 +65,10 @@ describe("management report", () => {
         avgLatencyMs: 100,
         hungCount: 1,
         frameCount: 0,
+        sumLatencyMs: 200,
+        sumHungLatencyMs: 50,
+        latencySampleCount: 2,
+        recordedMs: 1,
       },
       {
         id: "s2",
@@ -77,8 +81,13 @@ describe("management report", () => {
         avgLatencyMs: 300,
         hungCount: 2,
         frameCount: 1,
+        sumLatencyMs: 600,
+        sumHungLatencyMs: 100,
+        latencySampleCount: 2,
+        recordedMs: 1,
       },
     ]);
+    assert.ok(report.loss.estimate);
     assert.equal(report.sessionCount, 2);
     assert.equal(report.hungCount, 3);
     assert.equal(report.avgLatencyMs, 200);

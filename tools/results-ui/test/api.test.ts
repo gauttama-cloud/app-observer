@@ -111,16 +111,19 @@ describe("results-ui API", () => {
   });
 
   it("GET /report and report.html", async () => {
-    const json = await api.request("/report");
+    const json = await api.request("/report?hourlyRate=100");
     assert.equal(json.status, 200);
     const body = await json.json();
     assert.ok(body.sessionCount >= 1);
     assert.ok(Array.isArray(body.apps));
+    assert.ok(body.loss?.estimate);
+    assert.equal(body.loss.params.hourlyRateRub, 100);
 
-    const html = await api.request("/report.html");
+    const html = await api.request("/report.html?hourlyRate=100");
     assert.equal(html.status, 200);
     const text = await html.text();
     assert.match(text, /Автоотчёт/);
+    assert.match(text, /Калькулятор потерь/);
   });
 
   it("404 for unknown session", async () => {

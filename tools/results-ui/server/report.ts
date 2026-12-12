@@ -1,5 +1,15 @@
 import type { SessionFilters, SessionRow } from "./queries.js";
-import { listSessions } from "./queries.js";
+import { aggregateLossMetricsFromSessions, listSessions } from "./queries.js";
+import {
+  computeLossEstimate,
+  formatHours,
+  formatRub,
+  type LossEstimate,
+  type LossParams,
+  DEFAULT_HOURLY_RATE_RUB,
+  DEFAULT_WORK_DAY_HOURS,
+  DEFAULT_WORK_DAYS_PER_MONTH,
+} from "./loss.js";
 import type pg from "pg";
 
 /** Маскирование остаточных цифр в отчёте (как на устройстве: цифра → #). */
@@ -9,7 +19,6 @@ export function maskDigits(text: string): string {
 
 export function maskPackageForDisplay(pkg: string | null): string {
   if (!pkg) return "без пакета";
-  // Пакет — технический идентификатор; цифры в нём маскируем на всякий случай.
   return maskDigits(pkg);
 }
 
@@ -21,6 +30,7 @@ export type ManagementReport = {
   avgLatencyMs: number | null;
   hungCount: number;
   apps: string[];
+  loss: LossEstimate;
   sessions: Array<{
     id: string;
     targetPackage: string | null;
@@ -34,14 +44,16 @@ export type ManagementReport = {
 export async function buildManagementReport(
   db: pg.Pool,
   filters: SessionFilters,
+  lossParams: Partial<LossParams> = {},
 ): Promise<ManagementReport> {
   const sessions = await listSessions(db, { ...filters, limit: filters.limit ?? 500 });
-  return summarizeSessions(sessions, filters);
+  return summarizeSessions(sessions, filters, lossParams);
 }
 
 export function summarizeSessions(
   sessions: SessionRow[],
   filters: SessionFilters = {},
+  lossParams: Partial<LossParams> = {},
 ): ManagementReport {
   const apps = [
     ...new Set(
@@ -56,6 +68,7 @@ export function summarizeSessions(
       : withLat.reduce((a, s) => a + (s.avgLatencyMs as number), 0) / withLat.length;
 
   const hungCount = sessions.reduce((a, s) => a + s.hungCount, 0);
+  const loss = computeLossEstimate(aggregateLossMetricsFromSessions(sessions), lossParams);
 
   return {
     generatedAtMs: Date.now(),
@@ -65,7 +78,7 @@ export function summarizeSessions(
     avgLatencyMs,
     hungCount,
     apps,
-    // В JSON id остаются как в БД (для ссылок UI); в HTML — маскируем цифры.
+    loss,
     sessions: sessions.map((s) => ({
       id: s.id,
       targetPackage: s.targetPackage,
@@ -100,7 +113,7 @@ function fmtTime(ms: number): string {
   }
 }
 
-/** HTML для печати / «Сохранить как PDF» в браузере. Цифры в id/пакетах маскируются. */
+/** HTML для печати / «Сохранить как PDF». Id/пакеты маскируются; метрики и ₽ — оценка для начальства. */
 export function renderManagementReportHtml(report: ManagementReport): string {
   const apps = report.apps.map((a) => esc(maskPackageForDisplay(a))).join(", ") || "—";
   const filterBits: string[] = [];
@@ -128,6 +141,31 @@ export function renderManagementReportHtml(report: ManagementReport): string {
     )
     .join("\n");
 
+  const L = report.loss;
+  const lossBlock = `
+  <h2>Калькулятор потерь <span style="color:#b45309">(оценка)</span></h2>
+  <p class="meta">
+    Ставка: ${esc(formatRub(L.params.hourlyRateRub))}/ч · день ${L.params.workDayHours} ч · месяц ${L.params.workDaysPerMonth} раб. дн.<br/>
+    Из БД (фильтры): сессий ${L.metrics.sessionCount}, зависаний ${L.metrics.hungCount},
+    простой зависаний ${esc(fmtMs(L.metrics.hangWasteMs))},
+    сумм. задержка ${esc(fmtMs(L.metrics.totalLatencyMs))},
+    ср. задержка ${esc(fmtMs(L.metrics.avgLatencyMs))},
+    записано ${esc(fmtMs(L.metrics.recordedMs))}
+  </p>
+  <div class="stats">
+    <div class="stat">Период сессий — компания<b>${esc(formatRub(L.sessionPeriod.companyRub))}</b><small>${esc(formatHours(L.sessionPeriod.wasteHours))}</small></div>
+    <div class="stat">Период сессий — человек<b>${esc(formatRub(L.sessionPeriod.personRub))}</b><small>${esc(formatHours(L.sessionPeriod.personHours))}</small></div>
+    <div class="stat">Рабочий день — компания / человек<b>${esc(formatRub(L.workDay.companyRub))}</b><small>${esc(formatHours(L.workDay.wasteHours))}</small></div>
+    <div class="stat">Рабочий месяц — компания / человек<b>${esc(formatRub(L.workMonth.companyRub))}</b><small>${esc(formatHours(L.workMonth.wasteHours))}</small></div>
+  </div>
+  <p><strong>Формула:</strong></p>
+  <ul>${L.formulaRu.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+  <p><strong>Допущения:</strong></p>
+  <ul>${L.assumptionsRu.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+  <p class="meta">Альтернатива за период сессий только по суммарной задержке (не зависаниям):
+    ${esc(formatRub(L.latencyOnlySessionPeriod.companyRub))} / ${esc(formatHours(L.latencyOnlySessionPeriod.wasteHours))}
+  </p>`;
+
   return `<!doctype html>
 <html lang="ru">
 <head>
@@ -136,10 +174,13 @@ export function renderManagementReportHtml(report: ManagementReport): string {
   <style>
     body { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; color: #142033; margin: 24px; }
     h1 { font-size: 1.4rem; margin: 0 0 8px; }
+    h2 { font-size: 1.15rem; margin: 24px 0 8px; }
     .meta { color: #5b6b82; margin-bottom: 16px; }
-    .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+    @media (min-width: 800px) { .stats { grid-template-columns: repeat(4, minmax(0,1fr)); } }
     .stat { border: 1px solid #d7e0ec; border-radius: 12px; padding: 12px; }
-    .stat b { display: block; font-size: 1.25rem; margin-top: 4px; }
+    .stat b { display: block; font-size: 1.15rem; margin-top: 4px; }
+    .stat small { color: #5b6b82; }
     table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #d7e0ec; vertical-align: top; }
     th { color: #5b6b82; }
@@ -167,6 +208,7 @@ export function renderManagementReportHtml(report: ManagementReport): string {
     <div class="stat">Приложений<b>${report.apps.length}</b></div>
   </div>
   <p><strong>Приложения:</strong> ${apps}</p>
+  ${lossBlock}
   <table>
     <thead>
       <tr><th>Сессия</th><th>Приложение</th><th>Статус</th><th>Ср. задержка</th><th>Зависания</th><th>События</th></tr>
@@ -175,7 +217,9 @@ export function renderManagementReportHtml(report: ManagementReport): string {
       ${rows || `<tr><td colspan="6">Нет сессий по фильтрам</td></tr>`}
     </tbody>
   </table>
-  <p class="note">Цифры в идентификаторах заменены на «#». ПДн в исходных событиях маскируются на устройстве до выгрузки. ${esc(report.idleGapMsNote)}</p>
+  <p class="note">Цифры в идентификаторах заменены на «#». ПДн маскируются на устройстве до выгрузки.
+  Ставка по умолчанию ${DEFAULT_HOURLY_RATE_RUB} руб/ч, день ${DEFAULT_WORK_DAY_HOURS} ч, месяц ${DEFAULT_WORK_DAYS_PER_MONTH} дн.
+  ${esc(report.idleGapMsNote)}</p>
 </body>
 </html>`;
 }

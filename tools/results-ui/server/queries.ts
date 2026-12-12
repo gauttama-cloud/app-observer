@@ -17,6 +17,13 @@ export type SessionRow = {
   avgLatencyMs: number | null;
   hungCount: number;
   frameCount: number;
+  /** Σ latencyMs (latency/ui_latency). */
+  sumLatencyMs: number;
+  /** Σ latencyMs где hung=true. */
+  sumHungLatencyMs: number;
+  latencySampleCount: number;
+  /** Длительность для калькулятора: ended−started или last_event−started. */
+  recordedMs: number;
 };
 
 export type LatencyPoint = {
@@ -252,6 +259,39 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
           AND e.type IN ('latency', 'ui_latency')
           AND (e.payload_json::jsonb ->> 'hung') = 'true'
       ) AS hung_count,
+      (
+        SELECT coalesce(sum(
+          CASE
+            WHEN (e.payload_json::jsonb ->> 'latencyMs') ~ '^[0-9]+([.][0-9]+)?$'
+              THEN (e.payload_json::jsonb ->> 'latencyMs')::double precision
+            ELSE 0
+          END
+        ), 0)
+        FROM events e
+        WHERE e.session_id = s.id AND e.type IN ('latency', 'ui_latency')
+      ) AS sum_latency_ms,
+      (
+        SELECT coalesce(sum(
+          CASE
+            WHEN (e.payload_json::jsonb ->> 'hung') = 'true'
+              AND (e.payload_json::jsonb ->> 'latencyMs') ~ '^[0-9]+([.][0-9]+)?$'
+              THEN (e.payload_json::jsonb ->> 'latencyMs')::double precision
+            ELSE 0
+          END
+        ), 0)
+        FROM events e
+        WHERE e.session_id = s.id AND e.type IN ('latency', 'ui_latency')
+      ) AS sum_hung_latency_ms,
+      (
+        SELECT count(*)::int
+        FROM events e
+        WHERE e.session_id = s.id AND e.type IN ('latency', 'ui_latency')
+          AND (e.payload_json::jsonb ->> 'latencyMs') ~ '^[0-9]+([.][0-9]+)?$'
+      ) AS latency_sample_count,
+      (
+        SELECT coalesce(max(e.timestamp_ms), s.started_at_ms)
+        FROM events e WHERE e.session_id = s.id
+      ) AS last_event_ms,
       ${frameCountExpr} AS frame_count
     FROM sessions s
     ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
@@ -260,18 +300,39 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
   `;
 
   const r = await db.query(sql, params);
-  return r.rows.map((row) => ({
-    id: row.id as string,
-    targetPackage: (row.target_package as string | null) ?? null,
-    startedAtMs: Number(row.started_at_ms),
-    endedAtMs: row.ended_at_ms == null ? null : Number(row.ended_at_ms),
-    status: row.status as string,
-    deviceToken: (row.device_token as string | null) ?? null,
-    eventCount: Number(row.event_count ?? 0),
-    avgLatencyMs: num(row.avg_latency_ms),
-    hungCount: Number(row.hung_count ?? 0),
-    frameCount: Number(row.frame_count ?? 0),
-  }));
+  return r.rows.map((row) => {
+    const startedAtMs = Number(row.started_at_ms);
+    const endedAtMs = row.ended_at_ms == null ? null : Number(row.ended_at_ms);
+    const lastEventMs = Number(row.last_event_ms ?? startedAtMs);
+    const endForDuration = endedAtMs != null ? endedAtMs : lastEventMs;
+    return {
+      id: row.id as string,
+      targetPackage: (row.target_package as string | null) ?? null,
+      startedAtMs,
+      endedAtMs,
+      status: row.status as string,
+      deviceToken: (row.device_token as string | null) ?? null,
+      eventCount: Number(row.event_count ?? 0),
+      avgLatencyMs: num(row.avg_latency_ms),
+      hungCount: Number(row.hung_count ?? 0),
+      frameCount: Number(row.frame_count ?? 0),
+      sumLatencyMs: Number(row.sum_latency_ms ?? 0),
+      sumHungLatencyMs: Number(row.sum_hung_latency_ms ?? 0),
+      latencySampleCount: Number(row.latency_sample_count ?? 0),
+      recordedMs: Math.max(0, endForDuration - startedAtMs),
+    };
+  });
+}
+
+export function aggregateLossMetricsFromSessions(sessions: SessionRow[]) {
+  return {
+    sessionCount: sessions.length,
+    recordedMs: sessions.reduce((a, s) => a + s.recordedMs, 0),
+    hangWasteMs: sessions.reduce((a, s) => a + s.sumHungLatencyMs, 0),
+    totalLatencyMs: sessions.reduce((a, s) => a + s.sumLatencyMs, 0),
+    latencySampleCount: sessions.reduce((a, s) => a + s.latencySampleCount, 0),
+    hungCount: sessions.reduce((a, s) => a + s.hungCount, 0),
+  };
 }
 
 async function loadFrames(db: pg.Pool, sessionId: string): Promise<FrameMeta[]> {
@@ -482,6 +543,15 @@ export async function getSessionDetail(
     }
   }
 
+  const sumLatencyMs = latency.reduce((a, p) => a + p.latencyMs, 0);
+  const sumHungLatencyMs = latency.filter((p) => p.hung).reduce((a, p) => a + p.latencyMs, 0);
+  const endForDuration =
+    endedAtMs != null
+      ? endedAtMs
+      : timeline.length
+        ? timeline[timeline.length - 1].timestampMs
+        : startedAtMs;
+
   return {
     session: {
       id: session.id as string,
@@ -494,6 +564,10 @@ export async function getSessionDetail(
       avgLatencyMs,
       hungCount,
       frameCount: frames.length,
+      sumLatencyMs,
+      sumHungLatencyMs,
+      latencySampleCount: latency.length,
+      recordedMs: Math.max(0, endForDuration - startedAtMs),
       aiAnalysisOptIn: session.ai_analysis_opt_in as boolean | null,
       durationMs: endedAtMs != null ? endedAtMs - startedAtMs : null,
     },

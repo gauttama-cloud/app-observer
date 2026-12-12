@@ -1,4 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { LossCalculator } from "../components/LossCalculator";
 import {
   apiGet,
   formatMs,
@@ -60,6 +61,18 @@ export function SessionList({ base }: Props) {
     }
   }
 
+  const filterQuery = useMemo(() => {
+    const q = new URLSearchParams();
+    if (pkg) q.set("package", pkg);
+    if (status) q.set("status", status);
+    if (device) q.set("device", device);
+    if (sessionQ) q.set("session", sessionQ);
+    if (eventType) q.set("eventType", eventType);
+    if (fromLocal) q.set("fromMs", String(new Date(fromLocal).getTime()));
+    if (toLocal) q.set("toMs", String(new Date(toLocal).getTime()));
+    return q.toString();
+  }, [pkg, status, device, sessionQ, eventType, fromLocal, toLocal]);
+
   useEffect(() => {
     apiGet<{ packages: string[] }>("/packages")
       .then((d) => setPackages(d.packages))
@@ -87,14 +100,17 @@ export function SessionList({ base }: Props) {
           class="btn"
           type="button"
           onClick={() => {
-            const q = new URLSearchParams();
-            if (pkg) q.set("package", pkg);
-            if (status) q.set("status", status);
-            if (device) q.set("device", device);
-            if (sessionQ) q.set("session", sessionQ);
-            if (eventType) q.set("eventType", eventType);
-            if (fromLocal) q.set("fromMs", String(new Date(fromLocal).getTime()));
-            if (toLocal) q.set("toMs", String(new Date(toLocal).getTime()));
+            const q = new URLSearchParams(filterQuery);
+            try {
+              const rate = localStorage.getItem("ao_results_hourly_rate_rub");
+              const day = localStorage.getItem("ao_results_work_day_hours");
+              const month = localStorage.getItem("ao_results_work_days_month");
+              if (rate) q.set("hourlyRate", rate);
+              if (day) q.set("workDayHours", day);
+              if (month) q.set("workDaysPerMonth", month);
+            } catch {
+              /* ignore */
+            }
             const t = token();
             if (t) q.set("token", t);
             const qs = q.toString() ? `?${q}` : "";
@@ -197,6 +213,8 @@ export function SessionList({ base }: Props) {
           Показать
         </button>
       </form>
+
+      <LossCalculator filterQuery={filterQuery} />
 
       {loading && <p class="loading">Загрузка…</p>}
       {error && <p class="error">{error}</p>}

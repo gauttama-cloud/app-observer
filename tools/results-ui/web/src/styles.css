@@ -582,6 +582,25 @@ button,
   gap: 8px;
 }
 
+.loss-panel {
+  margin-bottom: 18px;
+}
+
+.loss-details {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.loss-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  min-height: var(--touch);
+  display: flex;
+  align-items: center;
+}
+
 .compare-grid {
   display: grid;
   gap: 12px;
