@@ -137,16 +137,22 @@ nano .env
 openssl rand -hex 32   # → POSTGRES_PASSWORD
 openssl rand -hex 32   # → DEVICE_SHARED_KEY  (вписать тот же ключ в приложение)
 openssl rand -hex 32   # → ADMIN_TOKEN
+openssl rand -base64 24  # → GRAFANA_ADMIN_PASSWORD
+openssl rand -base64 24  # → GRAFANA_PG_PASSWORD (read-only Postgres)
 ```
 
 Минимум в `.env`:
 
 ```env
 APP_DOMAIN=<ваш-домен-или-sslip>
-ACME_EMAIL=you@example.com
+APP_IP=<IP VPS>
+ACME_EMAIL=you@your-domain.tld
 POSTGRES_PASSWORD=...
 DEVICE_SHARED_KEY=...
 ADMIN_TOKEN=...
+GRAFANA_ADMIN_USER=ilia
+GRAFANA_ADMIN_PASSWORD=...
+GRAFANA_PG_PASSWORD=...
 MAX_BODY_BYTES=2097152
 ```
 
@@ -170,7 +176,24 @@ docker compose -f docker-compose.prod.yml logs -f --tail=100
 |--------|------|
 | `postgres` | Данные сессий, том `postgres_data` |
 | `server` | Ktor, healthcheck `GET /health` |
+| `grafana` | Дашборды (mem ≤128 MiB), путь `/grafana/` |
 | `caddy` | Реверс-прокси, порты 80/443, автосертификат |
+
+### Grafana (после первого `up`)
+
+1. Создайте read-only роль и (при необходимости) демо-данные:
+
+```bash
+chmod +x deploy/scripts/setup-grafana-db.sh
+SEED_DEMO=1 ./deploy/scripts/setup-grafana-db.sh
+docker compose -f docker-compose.prod.yml --env-file .env up -d grafana caddy
+```
+
+2. Откройте `https://<домен-или-sslip>/grafana/` (логин = `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`).
+3. Дашборд **App Observer overview** (папка App Observer): latency, timeline сессий, фильтры **Eva / Mary** и **Session**.
+4. Анонимный доступ выключен. Строки с id `demo-grafana-*` — тестовые замаскированные данные для графиков.
+
+На VPS ~1 ГБ RAM Grafana ограничена `mem_limit: 128m` — следите, чтобы `postgres` / `server` / `caddy` оставались healthy.
 
 ---
 

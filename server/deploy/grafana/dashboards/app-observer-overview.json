@@ -1,0 +1,367 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "App Observer: latency, session timeline, filters Eva/Mary. Demo rows id=demo-grafana-*.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "ms",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": { "legend": false, "tooltip": false, "viz": false },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 6,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 2000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  to_timestamp(e.timestamp_ms / 1000.0) AS time,\n  CASE\n    WHEN (e.payload_json::jsonb ->> 'latencyMs') ~ '^[0-9]+([.][0-9]+)?$'\n      THEN (e.payload_json::jsonb ->> 'latencyMs')::double precision\n    ELSE NULL\n  END AS latency_ms\nFROM events e\nJOIN sessions s ON s.id = e.session_id\nWHERE e.type IN ('latency', 'ui_latency')\n  AND to_timestamp(e.timestamp_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR e.session_id = '$session')\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "UI latency (ms)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "blue", "value": null },
+              { "color": "orange", "value": 1000 },
+              { "color": "red", "value": 2000 }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 0 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT avg(\n  CASE\n    WHEN (e.payload_json::jsonb ->> 'latencyMs') ~ '^[0-9]+([.][0-9]+)?$'\n      THEN (e.payload_json::jsonb ->> 'latencyMs')::double precision\n  END\n) AS avg_latency_ms\nFROM events e\nJOIN sessions s ON s.id = e.session_id\nWHERE e.type IN ('latency', 'ui_latency')\n  AND to_timestamp(e.timestamp_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR e.session_id = '$session')",
+          "refId": "A"
+        }
+      ],
+      "title": "Avg latency",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 3, "w": 4, "x": 16, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS sessions\nFROM sessions s\nWHERE to_timestamp(s.started_at_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR s.id = '$session')",
+          "refId": "A"
+        }
+      ],
+      "title": "Sessions",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "purple", "value": null }]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 3, "w": 4, "x": 20, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS events\nFROM events e\nJOIN sessions s ON s.id = e.session_id\nWHERE to_timestamp(e.timestamp_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR e.session_id = '$session')",
+          "refId": "A"
+        }
+      ],
+      "title": "Events",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "yellow", "value": null }]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 6 },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS hung\nFROM events e\nJOIN sessions s ON s.id = e.session_id\nWHERE e.type IN ('latency', 'ui_latency')\n  AND (e.payload_json::jsonb ->> 'hung') = 'true'\n  AND to_timestamp(e.timestamp_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR e.session_id = '$session')",
+          "refId": "A"
+        }
+      ],
+      "title": "Hung latencies",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "spanNulls": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "green", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 9 },
+      "id": 6,
+      "options": {
+        "alignValue": "left",
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "mergeValues": false,
+        "rowHeight": 0.85,
+        "showValue": "auto",
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  to_timestamp(e.timestamp_ms / 1000.0) AS time,\n  e.session_id AS metric,\n  e.type AS value\nFROM events e\nJOIN sessions s ON s.id = e.session_id\nWHERE to_timestamp(e.timestamp_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR e.session_id = '$session')\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Session event timeline",
+      "type": "state-timeline"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "green", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
+        "showHeader": true,
+        "sortBy": [{ "desc": true, "displayName": "started_at" }]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  CASE\n    WHEN s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%' THEN 'Mary'\n    ELSE 'Eva'\n  END AS app,\n  s.id AS session_id,\n  s.target_package,\n  s.status,\n  to_timestamp(s.started_at_ms / 1000.0) AS started_at,\n  CASE WHEN s.ended_at_ms IS NULL THEN NULL ELSE to_timestamp(s.ended_at_ms / 1000.0) END AS ended_at,\n  (SELECT count(*) FROM events e WHERE e.session_id = s.id) AS events,\n  CASE WHEN s.id LIKE 'demo-grafana-%' THEN 'demo' ELSE 'live' END AS data_kind\nFROM sessions s\nWHERE to_timestamp(s.started_at_ms / 1000.0) BETWEEN $__timeFrom() AND $__timeTo()\n  AND (\n    '$app' = 'All'\n    OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n    OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  )\n  AND ('$session' = 'All' OR s.id = '$session')\nORDER BY s.started_at_ms DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Sessions (demo rows marked)",
+      "type": "table"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["app-observer", "eva", "mary"],
+  "templating": {
+    "list": [
+      {
+        "current": { "selected": true, "text": "All", "value": "All" },
+        "hide": 0,
+        "includeAll": false,
+        "label": "App",
+        "multi": false,
+        "name": "app",
+        "options": [
+          { "selected": true, "text": "All", "value": "All" },
+          { "selected": false, "text": "Eva", "value": "Eva" },
+          { "selected": false, "text": "Mary", "value": "Mary" }
+        ],
+        "query": "All,Eva,Mary",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "allValue": "All",
+        "current": { "selected": true, "text": "All", "value": "All" },
+        "datasource": { "type": "postgres", "uid": "app_observer_pg" },
+        "definition": "SELECT s.id AS __text, s.id AS __value\nFROM sessions s\nWHERE (\n  '$app' = 'All'\n  OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n)\nORDER BY s.started_at_ms DESC",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Session",
+        "multi": false,
+        "name": "session",
+        "options": [],
+        "query": "SELECT s.id AS __text, s.id AS __value\nFROM sessions s\nWHERE (\n  '$app' = 'All'\n  OR ('$app' = 'Mary' AND (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n  OR ('$app' = 'Eva' AND NOT (s.target_package = 'com.mts.msk.field' OR s.id LIKE 'demo-grafana-mary%'))\n)\nORDER BY s.started_at_ms DESC",
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      }
+    ]
+  },
+  "time": { "from": "2024-12-01T00:00:00.000Z", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "App Observer overview",
+  "uid": "app-observer-overview",
+  "version": 1,
+  "weekStart": ""
+}
