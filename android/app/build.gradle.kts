@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,6 +8,29 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
 }
+
+// Подпись release только из env / gradle.properties / signing.properties — keystore не в репозитории.
+val signingProps = Properties().apply {
+    val signingPropsFile = rootProject.file("signing.properties")
+    if (signingPropsFile.exists()) {
+        signingPropsFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(name: String): String? {
+    val fromFile = signingProps.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+    if (fromFile != null) return fromFile
+    val fromProject = (project.findProperty(name) as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    if (fromProject != null) return fromProject
+    return System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+}
+val releaseStoreFile = signingValue("ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = signingValue("ANDROID_KEY_PASSWORD")
+val canSignRelease = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "ru.gauttama.appobserver"
@@ -16,22 +41,12 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0-debug.taps"
+        versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Beget VPS (Caddy TLS на sslip.io). Ключ — экран настроек (= DEVICE_SHARED_KEY на сервере).
         buildConfigField("String", "SERVER_BASE_URL", "\"https://45-67-59-150.sslip.io\"")
         buildConfigField("String", "DEVICE_API_KEY", "\"\"")
     }
-
-    // Подпись release только из env/CI secrets — keystore не в репозитории.
-    val releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
-    val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-    val canSignRelease = !releaseStoreFile.isNullOrBlank() &&
-        !releaseStorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
 
     if (canSignRelease) {
         signingConfigs {

@@ -15,7 +15,10 @@ local.properties
 captures/
 .cxx/
 *.keystore
+*.jks
 !debug.keystore
+android/signing.properties
+android/keystore.properties
 
 # Kotlin / JVM
 *.class
