@@ -22,6 +22,12 @@ class MediaProjectionFgsPolicyTest {
     }
 
     @Test
+    fun `android 14 requires callback before createVirtualDisplay`() {
+        assertTrue(MediaProjectionFgsPolicy.requiresCallbackBeforeCreateVirtualDisplay(34))
+        assertFalse(MediaProjectionFgsPolicy.requiresCallbackBeforeCreateVirtualDisplay(33))
+    }
+
+    @Test
     fun `startup order on android 14 with capture opt-in`() {
         val steps = MediaProjectionFgsPolicy.startupSteps(apiLevel = 34, screenCaptureOptIn = true)
         assertEquals(
@@ -30,10 +36,15 @@ class MediaProjectionFgsPolicyTest {
                 "requestSystemMediaProjectionConsent",
                 "startCaptureFgs:mediaProjection",
                 "getMediaProjection",
+                "registerMediaProjectionCallback",
+                "createVirtualDisplay",
                 "startMaskedCapture",
             ),
             steps,
         )
+        val callbackIdx = steps.indexOf("registerMediaProjectionCallback")
+        val vdIdx = steps.indexOf("createVirtualDisplay")
+        assertTrue(callbackIdx >= 0 && vdIdx > callbackIdx)
     }
 
     @Test

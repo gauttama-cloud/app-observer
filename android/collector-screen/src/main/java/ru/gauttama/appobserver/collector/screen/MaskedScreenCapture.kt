@@ -68,6 +68,17 @@ class MaskedScreenCapture(
         thread = ht
         handler = Handler(ht.looper)
 
+        // Android 14+: callback must be registered before createVirtualDisplay().
+        mediaProjection.registerCallback(
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    Log.i(TAG, "MediaProjection stopped by system")
+                    stop()
+                }
+            },
+            handler,
+        )
+
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         imageReader = reader
         reader.setOnImageAvailableListener({ r -> drainFrame(r) }, handler)

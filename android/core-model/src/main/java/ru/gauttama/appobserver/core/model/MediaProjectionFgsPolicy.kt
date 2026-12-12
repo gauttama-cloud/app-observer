@@ -21,8 +21,13 @@ object MediaProjectionFgsPolicy {
     fun captureForegroundServiceType(apiLevel: Int): String =
         if (apiLevel >= ANDROID_14_API) "mediaProjection" else "none"
 
+    /** Android 14+: registerCallback обязателен до createVirtualDisplay. */
+    fun requiresCallbackBeforeCreateVirtualDisplay(apiLevel: Int): Boolean =
+        apiLevel >= ANDROID_14_API
+
     /**
-     * Порядок старта: journal specialUse → системный Allow → capture FGS → getMediaProjection.
+     * Порядок старта: journal specialUse → системный Allow → capture FGS → getMediaProjection
+     * → registerCallback → createVirtualDisplay.
      */
     fun startupSteps(apiLevel: Int, screenCaptureOptIn: Boolean): List<String> {
         val steps = mutableListOf("startJournalFgs:${journalForegroundServiceType(apiLevel)}")
@@ -32,6 +37,10 @@ object MediaProjectionFgsPolicy {
                 steps += "startCaptureFgs:${captureForegroundServiceType(apiLevel)}"
             }
             steps += "getMediaProjection"
+            if (requiresCallbackBeforeCreateVirtualDisplay(apiLevel)) {
+                steps += "registerMediaProjectionCallback"
+            }
+            steps += "createVirtualDisplay"
             steps += "startMaskedCapture"
         }
         return steps
