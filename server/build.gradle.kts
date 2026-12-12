@@ -44,6 +44,10 @@ dependencies {
     implementation("com.typesafe:config:1.4.3")
     implementation("ch.qos.logback:logback-classic:$logbackVersion")
 
+    // AO-3: QR для страницы загрузки; SMTP только через env
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("org.eclipse.angus:angus-mail:2.0.3")
+
     testImplementation("io.ktor:ktor-server-tests-jvm:$ktorVersion")
     testImplementation("io.ktor:ktor-client-content-negotiation-jvm:$ktorVersion")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
