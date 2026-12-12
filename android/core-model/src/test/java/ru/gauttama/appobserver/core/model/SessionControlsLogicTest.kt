@@ -24,7 +24,7 @@ class SessionControlsLogicTest {
     }
 
     @Test
-    fun `empty allowlist disables start with focus list hint`() {
+    fun `empty allowlist disables start and stop with choose-apps hint`() {
         val c = SessionControlsLogic.compute(
             consentGranted = true,
             isRecording = false,
@@ -35,7 +35,28 @@ class SessionControlsLogicTest {
         assertFalse(c.stopEnabled)
         assertEquals(StartBlockReason.EMPTY_ALLOWLIST, c.startBlockReason)
         assertEquals(StartHintAction.FOCUS_APP_LIST, c.startHintAction)
-        assertTrue(c.startHintMessage!!.contains("не выбрано", ignoreCase = true))
+        assertEquals("Сначала выберите приложения", c.startHintMessage)
+    }
+
+    @Test
+    fun `after allowlist selected start enabled stop disabled until recording`() {
+        val ready = SessionControlsLogic.compute(
+            consentGranted = true,
+            isRecording = false,
+            allowlistEmpty = false,
+            accessibilityEnabled = true,
+        )
+        assertTrue(ready.startEnabled)
+        assertFalse(ready.stopEnabled)
+
+        val recording = SessionControlsLogic.compute(
+            consentGranted = true,
+            isRecording = true,
+            allowlistEmpty = false,
+            accessibilityEnabled = true,
+        )
+        assertFalse(recording.startEnabled)
+        assertTrue(recording.stopEnabled)
     }
 
     @Test

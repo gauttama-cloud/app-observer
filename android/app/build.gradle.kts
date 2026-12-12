@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,48 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
+}
+
+fun String.escapeForBuildConfig(): String =
+    replace("\\", "\\\\").replace("\"", "\\\"")
+
+fun readLocalProperty(project: Project, vararg keys: String): String {
+    val localFile = project.rootProject.file("local.properties")
+    if (!localFile.exists()) return ""
+    val props = Properties().apply { localFile.inputStream().use { load(it) } }
+    for (key in keys) {
+        val value = props.getProperty(key)?.trim().orEmpty()
+        if (value.isNotEmpty()) return value
+    }
+    return ""
+}
+
+/**
+ * URL по умолчанию (не секрет): -PserverBaseUrl / gradle.properties `serverBaseUrl` /
+ * env SERVER_BASE_URL / local.properties. Иначе Beget sslip.io.
+ */
+fun resolveServerBaseUrl(project: Project): String {
+    // findProperty читает и -P, и gradle.properties.
+    val fromProp = project.findProperty("serverBaseUrl")?.toString()?.trim().orEmpty()
+    if (fromProp.isNotEmpty()) return fromProp.trimEnd('/')
+    val fromEnv = System.getenv("SERVER_BASE_URL")?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv.trimEnd('/')
+    val fromLocal = readLocalProperty(project, "serverBaseUrl", "SERVER_BASE_URL")
+    if (fromLocal.isNotEmpty()) return fromLocal.trimEnd('/')
+    return "https://45-67-59-150.sslip.io"
+}
+
+/**
+ * Ingest-ключ (= DEVICE_SHARED_KEY на сервере). Значение НЕ коммитить.
+ * Источники: -PdeviceSharedKey / env DEVICE_SHARED_KEY / local.properties.
+ * Пустой ключ допустим: debug/CI должны собираться; выгрузка тогда выкл.
+ */
+fun resolveDeviceSharedKey(project: Project): String {
+    val fromProp = project.findProperty("deviceSharedKey")?.toString()?.trim().orEmpty()
+    if (fromProp.isNotEmpty()) return fromProp
+    val fromEnv = System.getenv("DEVICE_SHARED_KEY")?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv
+    return readLocalProperty(project, "deviceSharedKey", "DEVICE_SHARED_KEY")
 }
 
 android {
@@ -15,12 +59,14 @@ android {
         applicationId = "ru.gauttama.appobserver"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-debug.taps"
+        versionCode = 3
+        versionName = "0.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Beget VPS (Caddy TLS на sslip.io). Ключ — экран настроек (= DEVICE_SHARED_KEY на сервере).
-        buildConfigField("String", "SERVER_BASE_URL", "\"https://45-67-59-150.sslip.io\"")
-        buildConfigField("String", "DEVICE_API_KEY", "\"\"")
+        // URL из gradle.properties; ключ — DEVICE_SHARED_KEY / -PdeviceSharedKey (не в UI).
+        val serverBaseUrl = resolveServerBaseUrl(project)
+        val deviceSharedKey = resolveDeviceSharedKey(project)
+        buildConfigField("String", "SERVER_BASE_URL", "\"${serverBaseUrl.escapeForBuildConfig()}\"")
+        buildConfigField("String", "DEVICE_API_KEY", "\"${deviceSharedKey.escapeForBuildConfig()}\"")
     }
 
     // Подпись release только из env/CI secrets — keystore не в репозитории.

@@ -66,10 +66,12 @@ http://<IP VPS>
 
 В App Observer Eva:
 
-- BuildConfig по умолчанию: **пустой** URL и ключ → выгрузка **выключена**
-- URL и ключ задаются на экране настроек (или BuildConfig при локальной сборке)
+- BuildConfig: URL по умолчанию из `android/gradle.properties` (`serverBaseUrl`, сейчас Beget sslip.io);
+  ключ — **только** при сборке из `DEVICE_SHARED_KEY` / `-PdeviceSharedKey` (на экране полей нет)
+- Пример релизной сборки с ключом с VPS:  
+  `DEVICE_SHARED_KEY="$(grep ^DEVICE_SHARED_KEY= server/.env | cut -d= -f2-)" ./gradlew -p android :app:assembleRelease`
 - `network_security_config` по умолчанию **https-only**; для временного HTTP добавьте в XML `domain-config` с вашим `<IP/домен VPS>`
-- После TLS укажите `https://…` (домен или sslip.io)
+- После TLS приложение ходит на `https://…` (домен или sslip.io) без порта
 
 Порт **8080** наружу в prod-compose **не** публикуется — снаружи только 80/443 через Caddy.
 

@@ -63,8 +63,7 @@ object SessionControlsLogic {
                 startEnabled = false,
                 stopEnabled = false,
                 startBlockReason = StartBlockReason.EMPTY_ALLOWLIST,
-                startHintMessage = "Старт недоступен: не выбрано ни одного приложения. " +
-                    "Включите переключатели в списке ниже.",
+                startHintMessage = "Сначала выберите приложения",
                 startHintAction = StartHintAction.FOCUS_APP_LIST,
                 startHintActionLabel = "К списку приложений",
             )

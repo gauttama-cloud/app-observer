@@ -21,6 +21,7 @@ data class UploadConstraints(
     /**
      * Ключ устройства / общий ingest-ключ (`X-Device-Token`).
      * Должен совпадать с `DEVICE_SHARED_KEY` или входить в `DEVICE_ALLOWED_TOKENS` на сервере.
+     * Задаётся при сборке (BuildConfig / gradle property), не вводится на экране.
      */
     val deviceApiKey: String = "",
     /** Если true — только UNMETERED (Wi‑Fi). По умолчанию false = любая сеть. */

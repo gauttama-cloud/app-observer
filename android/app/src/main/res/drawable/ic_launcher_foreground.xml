@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive foreground: soft “observer eye” in warm orange (safe zone ~66dp). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Soft outer ring -->
     <path
-        android:fillColor="#1B4D3E"
-        android:pathData="M30,54a24,24 0 1,0 48,0a24,24 0 1,0 -48,0" />
+        android:fillColor="#B35A1F"
+        android:pathData="M54,30c-13.25,0 -24,10.75 -24,24s10.75,24 24,24 24,-10.75 24,-24 -10.75,-24 -24,-24zM54,36c9.94,0 18,8.06 18,18s-8.06,18 -18,18 -18,-8.06 -18,-18 8.06,-18 18,-18z" />
+    <!-- Iris -->
     <path
-        android:fillColor="#E8F5E9"
-        android:pathData="M48,42h12v24h-12z" />
+        android:fillColor="#B35A1F"
+        android:pathData="M54,42a12,12 0 1,0 0.01,0z" />
+    <!-- Soft highlight -->
     <path
-        android:fillColor="#E8F5E9"
-        android:pathData="M42,48h24v12h-24z" />
+        android:fillColor="#FFF8F3"
+        android:fillAlpha="0.92"
+        android:pathData="M48,45a3.5,3.5 0 1,0 0.01,0z" />
+    <!-- Subtle pulse mark (passive observer, not a tap) -->
+    <path
+        android:fillColor="#C26A2D"
+        android:pathData="M72,34c0,2.2 -1.8,4 -4,4s-4,-1.8 -4,-4 1.8,-4 4,-4 4,1.8 4,4z" />
 </vector>

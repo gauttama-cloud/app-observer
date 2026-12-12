@@ -28,7 +28,9 @@ import ru.gauttama.appobserver.config.RemoteConfigClient
 import ru.gauttama.appobserver.config.RemoteTogglesSync
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import ru.gauttama.appobserver.BuildConfig
 import ru.gauttama.appobserver.core.model.AppListOrdering
+import ru.gauttama.appobserver.core.model.ServerSettingsLogic
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import ru.gauttama.appobserver.core.storage.AllowlistRepository
@@ -152,6 +154,7 @@ class SessionViewModel @Inject constructor(
             voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
                 VoiceFrustrationMonitor.Availability.READY,
             latencyThresholdMs = settingsStore.latencyThresholdMs(),
+            statusMessage = "Выберите приложения для наблюдения и нажмите «Сохранить».",
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -162,6 +165,8 @@ class SessionViewModel @Inject constructor(
     private var eventsJob: Job? = null
 
     init {
+        // Ключ/URL из BuildConfig — без ввода на экране.
+        settingsStore.ensureDeviceApiKeyFromBuild()
         refreshConsent()
         refreshServiceStatuses()
         refreshInstalledApps()
@@ -615,16 +620,28 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    /** Подтверждение выбора приложений (переключатели уже пишут в Room сразу). */
+    fun saveAllowlistSelection() {
+        val count = _state.value.selectedCount
+        _state.update {
+            it.copy(statusMessage = ServerSettingsLogic.allowlistSavedMessage(count))
+        }
+    }
+
+    /** Только debug advanced: правка URL/ключа для разработчика. */
     fun onServerBaseUrlChange(value: String) {
+        if (!BuildConfig.DEBUG) return
         _state.update { it.copy(serverBaseUrl = value) }
     }
 
     fun onDeviceApiKeyChange(value: String) {
+        if (!BuildConfig.DEBUG) return
         _state.update { it.copy(deviceApiKey = value) }
     }
 
     fun saveServerSettings() {
-        val url = _state.value.serverBaseUrl.trim().trimEnd('/')
+        if (!BuildConfig.DEBUG) return
+        val url = ServerSettingsLogic.normalizeBaseUrl(_state.value.serverBaseUrl)
         val key = _state.value.deviceApiKey.trim()
         settingsStore.setServerBaseUrl(url)
         settingsStore.setDeviceApiKey(key)
@@ -634,11 +651,7 @@ class SessionViewModel @Inject constructor(
                 serverBaseUrl = effective.serverBaseUrl,
                 deviceApiKey = effective.deviceApiKey,
                 serverConfigured = effective.isServerConfigured,
-                statusMessage = if (effective.isServerConfigured) {
-                    "Сервер сохранён: ${effective.serverBaseUrl}"
-                } else {
-                    "Выгрузка выкл.: нужен URL и ключ устройства (как DEVICE_SHARED_KEY на VPS)."
-                },
+                statusMessage = ServerSettingsLogic.uploadHint(effective.isServerConfigured),
             )
         }
     }

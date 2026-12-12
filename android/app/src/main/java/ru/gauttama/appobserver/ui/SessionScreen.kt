@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -33,13 +34,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,11 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import ru.gauttama.appobserver.BuildConfig
 import ru.gauttama.appobserver.apps.LaunchableApp
 import ru.gauttama.appobserver.core.model.DiagnosticsUiLogic
+import ru.gauttama.appobserver.core.model.ServerSettingsLogic
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.session.SessionRecordingService
+import ru.gauttama.appobserver.ui.theme.ObserverSemanticColors
 
 /**
  * Главный экран: список установленных приложений — основной контент.
@@ -109,9 +114,9 @@ fun SessionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp, bottom = 4.dp)
-                        .background(Color(0xFFB71C1C), RoundedCornerShape(6.dp))
+                        .background(ObserverSemanticColors.WarningBanner, RoundedCornerShape(6.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    color = Color.White,
+                    color = ObserverSemanticColors.OnWarningBanner,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -164,7 +169,7 @@ fun SessionScreen(
                         "Отключить маскировку (отладка)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (state.maskingDisabledDebug) {
-                            Color(0xFFB71C1C)
+                            MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
@@ -263,50 +268,31 @@ fun SessionScreen(
                 )
             }
 
-            Text("Выгрузка на свой сервер", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                if (state.serverConfigured) {
-                    "Вкл · только на указанный адрес, любая сеть (бюджет mobile)."
-                } else {
-                    "Выкл, пока не заданы URL и ключ (как DEVICE_SHARED_KEY на VPS)."
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedTextField(
-                value = state.serverBaseUrl,
-                onValueChange = viewModel::onServerBaseUrlChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("URL сервера") },
-                placeholder = { Text("http://45.67.59.150") },
-            )
-            OutlinedTextField(
-                value = state.deviceApiKey,
-                onValueChange = viewModel::onDeviceApiKeyChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("Ключ устройства") },
-            )
-            OutlinedButton(
-                onClick = viewModel::saveServerSettings,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Сохранить сервер")
+            val setupFields = remember(BuildConfig.DEBUG) {
+                ServerSettingsLogic.setupFields(isDebuggable = BuildConfig.DEBUG)
             }
 
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::onSearchQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("Поиск приложений") },
+            Text(
+                "Какие приложения наблюдать",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp),
             )
+            Text(
+                "Отметьте нужные и нажмите «Сохранить». Остальные приложения не записываются.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            if (setupFields.showAppSearch) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    singleLine = true,
+                    label = { Text("Поиск приложения") },
+                )
+            }
 
             Text(
                 text = if (state.appsLoading) {
@@ -348,6 +334,78 @@ fun SessionScreen(
                     }
                 }
             }
+
+            if (setupFields.showSaveAllowlistButton) {
+                Button(
+                    onClick = viewModel::saveAllowlistSelection,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text("Сохранить")
+                }
+            }
+
+            if (setupFields.showAdvancedServerSection) {
+                DebugServerAdvancedSection(
+                    state = state,
+                    showUrl = setupFields.showServerUrlField,
+                    showKey = setupFields.showDeviceKeyField,
+                    onUrlChange = viewModel::onServerBaseUrlChange,
+                    onKeyChange = viewModel::onDeviceApiKeyChange,
+                    onSave = viewModel::saveServerSettings,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugServerAdvancedSection(
+    state: SessionUiState,
+    showUrl: Boolean,
+    showKey: Boolean,
+    onUrlChange: (String) -> Unit,
+    onKeyChange: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Продвинутые настройки (debug)", style = MaterialTheme.typography.titleSmall)
+        Text(
+            ServerSettingsLogic.uploadHint(state.serverConfigured),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (showUrl) {
+            OutlinedTextField(
+                value = state.serverBaseUrl,
+                onValueChange = onUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("URL сервера (debug)") },
+            )
+        }
+        if (showKey) {
+            OutlinedTextField(
+                value = state.deviceApiKey,
+                onValueChange = onKeyChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Ключ устройства (debug)") },
+            )
+        }
+        OutlinedButton(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+            Text("Сохранить сервер (debug)")
         }
     }
 }
@@ -370,7 +428,11 @@ private fun DiagnosticsPanel(state: SessionUiState) {
         Text(
             "маскировка: ${if (state.maskingDisabledDebug) "ВЫКЛ (debug, upload blocked)" else "вкл"}",
             style = MaterialTheme.typography.bodySmall,
-            color = if (state.maskingDisabledDebug) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+            color = if (state.maskingDisabledDebug) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             fontWeight = if (state.maskingDisabledDebug) FontWeight.Bold else FontWeight.Normal,
         )
         Text(
@@ -512,6 +574,12 @@ private fun CompactSessionHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val sessionButtonColors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -519,10 +587,30 @@ private fun CompactSessionHeader(
             Button(
                 onClick = onStart,
                 enabled = controls.startEnabled,
+                colors = sessionButtonColors,
+                modifier = Modifier.semantics {
+                    contentDescription = if (controls.startEnabled) {
+                        "Старт"
+                    } else {
+                        controls.startHintMessage ?: "Старт недоступен"
+                    }
+                },
             ) { Text("Старт") }
             Button(
                 onClick = onStop,
                 enabled = controls.stopEnabled,
+                colors = sessionButtonColors,
+                modifier = Modifier.semantics {
+                    contentDescription = if (controls.stopEnabled) {
+                        "Стоп"
+                    } else if (controls.startBlockReason ==
+                        SessionControlsLogic.StartBlockReason.EMPTY_ALLOWLIST
+                    ) {
+                        "Сначала выберите приложения"
+                    } else {
+                        "Стоп недоступен"
+                    }
+                },
             ) { Text("Стоп") }
             TextButton(onClick = onAccessibility) { Text("A11y") }
             TextButton(
@@ -535,7 +623,7 @@ private fun CompactSessionHeader(
             Text(
                 text = hint,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),
             )
             when (controls.startHintAction) {
