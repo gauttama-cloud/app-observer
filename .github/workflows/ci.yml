@@ -169,6 +169,40 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      - name: Prepare release asset name
+        if: steps.signing.outputs.available == 'true'
+        id: apk
+        run: |
+          set -euo pipefail
+          src=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p release
+          cp "$src" release/app-observer-release.apk
+          sha256sum release/app-observer-release.apk | tee release/app-observer-release.apk.sha256
+          echo "path=release/app-observer-release.apk" >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - name: Create GitHub release (signed APK)
+        if: steps.signing.outputs.available == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-release.${{ github.run_number }}
+          name: Release APK v0.1.0-release.${{ github.run_number }}
+          body: |
+            Подписанный release APK (App Observer Eva).
+
+            - Файл: `app-observer-release.apk`
+            - Публикация на сервер: `POST /admin/distribution/versions` → раздача `/apk/latest` и `/d/{token}`
+            - Инструкция: [docs/apk-install.md](https://github.com/gauttama-cloud/app-observer/blob/develop/docs/apk-install.md)
+
+            Commit: `${{ github.sha }}`
+          prerelease: true
+          files: |
+            release/app-observer-release.apk
+            release/app-observer-release.apk.sha256
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Shred keystore
         if: always() && steps.signing.outputs.available == 'true'
         run: rm -f /tmp/app-observer-release.jks
