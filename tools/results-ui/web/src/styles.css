@@ -575,6 +575,13 @@ button,
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
+.alert-list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+
 .compare-grid {
   display: grid;
   gap: 12px;

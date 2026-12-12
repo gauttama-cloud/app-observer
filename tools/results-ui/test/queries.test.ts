@@ -48,7 +48,7 @@ describe("results-ui queries (Postgres seed)", () => {
     assert.ok(byType.some((s) => s.id === "demo-results-fail-1"));
   });
 
-  it("session detail: taps latency, heatmap, frames, hung", async () => {
+  it("session detail: taps latency, heatmap, frames, hung, idle alert", async () => {
     const detail = await getSessionDetail(db, "demo-results-calc-1");
     assert.ok(detail);
     assert.equal(detail!.live.mode, "frames");
@@ -58,6 +58,14 @@ describe("results-ui queries (Postgres seed)", () => {
     assert.equal(detail!.stats.hungCount, 1);
     assert.equal(detail!.stats.success, false);
     assert.ok(detail!.session.deviceToken);
+    assert.ok(detail!.alerts.some((a) => a.kind === "long_idle"));
+    assert.ok(detail!.stats.alertCount >= 1);
+  });
+
+  it("error screen alert on fail session", async () => {
+    const detail = await getSessionDetail(db, "demo-results-fail-1");
+    assert.ok(detail);
+    assert.ok(detail!.alerts.some((a) => a.kind === "error_screen"));
   });
 
   it("serves masked frame bytes", async () => {

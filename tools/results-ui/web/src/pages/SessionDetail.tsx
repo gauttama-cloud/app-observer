@@ -36,6 +36,13 @@ type Detail = {
     latencyMs: number | null;
     hung: boolean | null;
     payload: Record<string, unknown>;
+    alerts?: Array<{
+      kind: string;
+      label: string;
+      severity: "warn" | "bad";
+      detail: string;
+      gapMs?: number;
+    }>;
   }>;
   latency: Array<{ timestampMs: number; latencyMs: number; hung: boolean }>;
   tapLatencies: Array<{
@@ -54,6 +61,16 @@ type Detail = {
     screenClass: string | null;
   }>;
   screenCues: Array<{ timestampMs: number; screenClass: string; packageName: string | null }>;
+  alerts: Array<{
+    kind: string;
+    label: string;
+    severity: "warn" | "bad";
+    detail: string;
+    timestampMs: number;
+    eventId: string;
+    gapMs?: number;
+  }>;
+  alertPolicy: { idleGapMs: number };
   live: { hasFrames: boolean; mode: "frames" | "reconstructed"; note: string };
   stats: {
     eventCount: number;
@@ -62,6 +79,7 @@ type Detail = {
     maxLatencyMs: number | null;
     hungCount: number;
     frameCount: number;
+    alertCount: number;
     success: boolean;
   };
 };
@@ -74,13 +92,18 @@ export function SessionDetail({ id, base }: Props) {
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cursorMs, setCursorMs] = useState<number | null>(null);
+  const [idleSec, setIdleSec] = useState(8);
+
+  function load(idle = idleSec) {
+    setError(null);
+    const qs = `?idleMs=${Math.round(idle * 1000)}`;
+    return apiGet<Detail>(`/sessions/${encodeURIComponent(id)}${qs}`).then(setData);
+  }
 
   useEffect(() => {
     setData(null);
-    setError(null);
-    apiGet<Detail>(`/sessions/${encodeURIComponent(id)}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : "Ошибка"));
+    load().catch((e) => setError(e instanceof Error ? e.message : "Ошибка"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   // Live poll для активных сессий
@@ -89,12 +112,10 @@ export function SessionDetail({ id, base }: Props) {
     const st = data.session.status.toUpperCase();
     if (st !== "ACTIVE" && st !== "RUNNING") return;
     const t = window.setInterval(() => {
-      apiGet<Detail>(`/sessions/${encodeURIComponent(id)}`)
-        .then(setData)
-        .catch(() => undefined);
+      load().catch(() => undefined);
     }, 2000);
     return () => clearInterval(t);
-  }, [id, data?.session.status]);
+  }, [id, data?.session.status, idleSec]);
 
   if (error) {
     return (
@@ -109,8 +130,21 @@ export function SessionDetail({ id, base }: Props) {
 
   if (!data) return <p class="loading">Загрузка прогона…</p>;
 
-  const { session, apps, gestures, timeline, latency, tapLatencies, heatmap, frames, screenCues, live, stats } =
-    data;
+  const {
+    session,
+    apps,
+    gestures,
+    timeline,
+    latency,
+    tapLatencies,
+    heatmap,
+    frames,
+    screenCues,
+    alerts,
+    alertPolicy,
+    live,
+    stats,
+  } = data;
 
   return (
     <div>
@@ -142,6 +176,7 @@ export function SessionDetail({ id, base }: Props) {
             {stats.success ? "успех" : "есть ошибки / зависания"}
           </span>
           <span>кадров {stats.frameCount}</span>
+          <span>алертов {stats.alertCount}</span>
         </div>
       </section>
 
@@ -163,6 +198,51 @@ export function SessionDetail({ id, base }: Props) {
           <div class="stat__value">{stats.hungCount}</div>
         </div>
       </div>
+
+      <section class="panel">
+        <h2>Пассивные алерты</h2>
+        <p class="hint">
+          Только пометки при чтении (в БД не пишем). Наблюдатель ничего не нажимает. Порог паузы:{" "}
+          {Math.round(alertPolicy.idleGapMs / 1000)} с.
+        </p>
+        <form
+          class="filters"
+          style={{ marginTop: "10px" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            load(idleSec).catch((err) =>
+              setError(err instanceof Error ? err.message : "Ошибка"),
+            );
+          }}
+        >
+          <div class="field">
+            <label for="idle">Пауза без действий, сек</label>
+            <input
+              id="idle"
+              type="number"
+              min={1}
+              max={600}
+              value={idleSec}
+              onInput={(e) => setIdleSec(Number((e.target as HTMLInputElement).value) || 8)}
+            />
+          </div>
+          <button class="btn secondary" type="submit">
+            Пересчитать
+          </button>
+        </form>
+        {alerts.length === 0 ? (
+          <p class="empty">Алертов нет</p>
+        ) : (
+          <ul class="alert-list">
+            {alerts.map((a) => (
+              <li key={`${a.eventId}-${a.kind}`}>
+                <span class={`badge ${a.severity === "bad" ? "bad" : "warn"}`}>{a.label}</span>{" "}
+                {formatTime(a.timestampMs)} — {a.detail}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section class="panel">
         <h2>Экран и видео прогона</h2>
@@ -216,7 +296,7 @@ export function SessionDetail({ id, base }: Props) {
       </section>
 
       <section class="panel">
-        <h2>Таймлайн (зависания подсвечены)</h2>
+        <h2>Таймлайн (зависания и алерты)</h2>
         <HangTimeline items={timeline} cursorMs={cursorMs} onSelect={setCursorMs} />
       </section>
     </div>

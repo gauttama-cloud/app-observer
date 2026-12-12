@@ -1,4 +1,9 @@
 import type pg from "pg";
+import {
+  DEFAULT_IDLE_GAP_MS,
+  detectPassiveAlerts,
+  type PassiveAlert,
+} from "./alerts.js";
 import { GESTURE_LABELS_RU, gestureKind, isGestureEvent, type GestureKind } from "./gestures.js";
 
 export type SessionRow = {
@@ -73,6 +78,8 @@ export type TimelineEvent = {
   payload: Record<string, unknown>;
   latencyMs: number | null;
   hung: boolean | null;
+  /** Пассивные алерты, посчитанные при чтении (не пишутся в БД). */
+  alerts: PassiveAlert[];
 };
 
 export type SessionDetail = {
@@ -85,6 +92,8 @@ export type SessionDetail = {
   heatmap: HeatmapPoint[];
   frames: FrameMeta[];
   screenCues: ScreenCue[];
+  alerts: PassiveAlert[];
+  alertPolicy: { idleGapMs: number };
   live: {
     hasFrames: boolean;
     mode: "frames" | "reconstructed";
@@ -97,6 +106,7 @@ export type SessionDetail = {
     maxLatencyMs: number | null;
     hungCount: number;
     frameCount: number;
+    alertCount: number;
     success: boolean;
   };
 };
@@ -308,7 +318,12 @@ export async function getFrameImage(
   return null;
 }
 
-export async function getSessionDetail(db: pg.Pool, sessionId: string): Promise<SessionDetail | null> {
+export async function getSessionDetail(
+  db: pg.Pool,
+  sessionId: string,
+  opts: { idleGapMs?: number } = {},
+): Promise<SessionDetail | null> {
+  const idleGapMs = opts.idleGapMs ?? DEFAULT_IDLE_GAP_MS;
   const s = await db.query(
     `SELECT id, target_package, started_at_ms, ended_at_ms, status, device_token, ai_analysis_opt_in
      FROM sessions WHERE id = $1`,
@@ -394,7 +409,19 @@ export async function getSessionDetail(db: pg.Pool, sessionId: string): Promise<
       payload,
       latencyMs: type === "latency" || type === "ui_latency" ? latencyMs : null,
       hung: type === "latency" || type === "ui_latency" ? hung : null,
+      alerts: [],
     });
+  }
+
+  const alerts = detectPassiveAlerts(timeline, { idleGapMs });
+  const alertsByEvent = new Map<string, PassiveAlert[]>();
+  for (const a of alerts) {
+    const list = alertsByEvent.get(a.eventId) ?? [];
+    list.push(a);
+    alertsByEvent.set(a.eventId, list);
+  }
+  for (const item of timeline) {
+    item.alerts = alertsByEvent.get(item.id) ?? [];
   }
 
   const tapLatencies: TapLatency[] = [];
@@ -478,6 +505,8 @@ export async function getSessionDetail(db: pg.Pool, sessionId: string): Promise<
     heatmap: [...heatMap.values()],
     frames,
     screenCues: cuesDedup,
+    alerts,
+    alertPolicy: { idleGapMs },
     live: {
       hasFrames,
       mode: hasFrames ? "frames" : "reconstructed",
@@ -492,6 +521,7 @@ export async function getSessionDetail(db: pg.Pool, sessionId: string): Promise<
       maxLatencyMs,
       hungCount,
       frameCount: frames.length,
+      alertCount: alerts.length,
       success,
     },
   };

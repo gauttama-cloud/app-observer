@@ -5,6 +5,7 @@ import {
   formatTime,
   statusLabel,
   statusTone,
+  token,
 } from "../lib/api";
 
 type Session = {
@@ -82,6 +83,26 @@ export function SessionList({ base }: Props) {
         <a class="back-link" href={`${base}/compare`}>
           Сравнение прогонов
         </a>
+        <button
+          class="btn"
+          type="button"
+          onClick={() => {
+            const q = new URLSearchParams();
+            if (pkg) q.set("package", pkg);
+            if (status) q.set("status", status);
+            if (device) q.set("device", device);
+            if (sessionQ) q.set("session", sessionQ);
+            if (eventType) q.set("eventType", eventType);
+            if (fromLocal) q.set("fromMs", String(new Date(fromLocal).getTime()));
+            if (toLocal) q.set("toMs", String(new Date(toLocal).getTime()));
+            const t = token();
+            if (t) q.set("token", t);
+            const qs = q.toString() ? `?${q}` : "";
+            window.open(`${base}/api/report.html${qs}`, "_blank", "noopener,noreferrer");
+          }}
+        >
+          Автоотчёт
+        </button>
       </header>
 
       <form

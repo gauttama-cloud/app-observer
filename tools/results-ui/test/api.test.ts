@@ -11,6 +11,7 @@ import {
   listPackages,
   listSessions,
 } from "../server/queries.js";
+import { buildManagementReport, renderManagementReportHtml } from "../server/report.js";
 
 const RO_URL =
   process.env.DATABASE_URL ||
@@ -37,6 +38,16 @@ function buildApi(db: Db) {
     const cmp = await compareSessions(db, left, right);
     if (!cmp) return c.json({ error: "Сессия не найдена" }, 404);
     return c.json(cmp);
+  });
+  api.get("/report", async (c) => {
+    const report = await buildManagementReport(db, {
+      packageName: c.req.query("package") || undefined,
+    });
+    return c.json(report);
+  });
+  api.get("/report.html", async (c) => {
+    const report = await buildManagementReport(db, {});
+    return c.html(renderManagementReportHtml(report));
   });
   api.get("/sessions/:id", async (c) => {
     const detail = await getSessionDetail(db, c.req.param("id"));
@@ -97,6 +108,19 @@ describe("results-ui API", () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.left.id, "demo-results-calc-1");
+  });
+
+  it("GET /report and report.html", async () => {
+    const json = await api.request("/report");
+    assert.equal(json.status, 200);
+    const body = await json.json();
+    assert.ok(body.sessionCount >= 1);
+    assert.ok(Array.isArray(body.apps));
+
+    const html = await api.request("/report.html");
+    assert.equal(html.status, 200);
+    const text = await html.text();
+    assert.match(text, /Автоотчёт/);
   });
 
   it("404 for unknown session", async () => {

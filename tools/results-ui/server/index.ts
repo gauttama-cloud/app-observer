@@ -6,6 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { authMiddleware } from "./auth.js";
 import { createPool } from "./db.js";
+import { DEFAULT_IDLE_GAP_MS } from "./alerts.js";
 import {
   compareSessions,
   getFrameImage,
@@ -14,7 +15,22 @@ import {
   listEventTypes,
   listPackages,
   listSessions,
+  type SessionFilters,
 } from "./queries.js";
+import { buildManagementReport, renderManagementReportHtml } from "./report.js";
+
+function parseSessionFilters(c: { req: { query: (k: string) => string | undefined } }): SessionFilters {
+  return {
+    packageName: c.req.query("package") || undefined,
+    status: c.req.query("status") || undefined,
+    deviceToken: c.req.query("device") || undefined,
+    sessionId: c.req.query("session") || undefined,
+    eventType: c.req.query("eventType") || undefined,
+    fromMs: c.req.query("fromMs") ? Number(c.req.query("fromMs")) : undefined,
+    toMs: c.req.query("toMs") ? Number(c.req.query("toMs")) : undefined,
+    limit: c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
+  };
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
@@ -45,17 +61,20 @@ api.get("/devices", async (c) => c.json({ devices: await listDevices(db) }));
 api.get("/event-types", async (c) => c.json({ types: await listEventTypes(db) }));
 
 api.get("/sessions", async (c) => {
-  const sessions = await listSessions(db, {
-    packageName: c.req.query("package") || undefined,
-    status: c.req.query("status") || undefined,
-    deviceToken: c.req.query("device") || undefined,
-    sessionId: c.req.query("session") || undefined,
-    eventType: c.req.query("eventType") || undefined,
-    fromMs: c.req.query("fromMs") ? Number(c.req.query("fromMs")) : undefined,
-    toMs: c.req.query("toMs") ? Number(c.req.query("toMs")) : undefined,
-    limit: c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
-  });
+  const sessions = await listSessions(db, parseSessionFilters(c));
   return c.json({ sessions });
+});
+
+/** Автоотчёт для начальства (JSON). Цифры в HTML-версии маскируются. */
+api.get("/report", async (c) => {
+  const report = await buildManagementReport(db, parseSessionFilters(c));
+  return c.json(report);
+});
+
+/** Печатный HTML / «Сохранить как PDF». */
+api.get("/report.html", async (c) => {
+  const report = await buildManagementReport(db, parseSessionFilters(c));
+  return c.html(renderManagementReportHtml(report));
 });
 
 api.get("/sessions/compare", async (c) => {
@@ -68,7 +87,10 @@ api.get("/sessions/compare", async (c) => {
 });
 
 api.get("/sessions/:id", async (c) => {
-  const detail = await getSessionDetail(db, c.req.param("id"));
+  const idleGapMs = c.req.query("idleMs")
+    ? Number(c.req.query("idleMs"))
+    : DEFAULT_IDLE_GAP_MS;
+  const detail = await getSessionDetail(db, c.req.param("id"), { idleGapMs });
   if (!detail) return c.json({ error: "Сессия не найдена" }, 404);
   return c.json(detail);
 });

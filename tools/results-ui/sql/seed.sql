@@ -2,7 +2,16 @@
 -- Префикс id: demo-results-*. Безопасно перезапускать.
 -- Универсальные пакеты (не MSK Field).
 
--- session_frames чистит db-reset / frames-optional (таблица опциональна).
+-- Сначала кадры (FK), затем events/sessions. Таблица session_frames опциональна.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'session_frames'
+  ) THEN
+    DELETE FROM session_frames WHERE session_id LIKE 'demo-results-%';
+  END IF;
+END $$;
 DELETE FROM events WHERE session_id LIKE 'demo-results-%';
 DELETE FROM sessions WHERE id LIKE 'demo-results-%';
 
@@ -38,10 +47,11 @@ VALUES
    '{"latencyMs":2100,"actionType":"back","packageName":"com.miui.calculator","screenClass":"Home","hung":true,"actionAtMs":1733900015000,"demo":true}', 16200000000, 10, 'op-5'),
   ('demo-results-calc-1-e11', 'demo-results-calc-1', 1733900017000, 'TARGET_APP', 'window_state_changed',
    '{"className":"Home","packageName":"com.miui.calculator","demo":true}', 17000000000, 11, NULL),
-  ('demo-results-calc-1-e12', 'demo-results-calc-1', 1733900020000, 'TARGET_APP', 'tap',
-   '{"actionKind":"click","packageName":"com.miui.calculator","screenClass":"Home","boundsLeft":200,"boundsTop":1400,"boundsRight":400,"boundsBottom":1550,"fingerXYAvailable":false,"demo":true}', 20000000000, 12, 'op-6'),
-  ('demo-results-calc-1-e13', 'demo-results-calc-1', 1733900020800, 'SYSTEM', 'latency',
-   '{"latencyMs":380,"actionType":"tap","packageName":"com.miui.calculator","screenClass":"Home","hung":false,"actionAtMs":1733900020000,"demo":true}', 20800000000, 13, 'op-6');
+  -- Пауза >8 с до следующего жеста оператора → алерт long_idle при чтении
+  ('demo-results-calc-1-e12', 'demo-results-calc-1', 1733900030000, 'TARGET_APP', 'tap',
+   '{"actionKind":"click","packageName":"com.miui.calculator","screenClass":"Home","boundsLeft":200,"boundsTop":1400,"boundsRight":400,"boundsBottom":1550,"fingerXYAvailable":false,"demo":true}', 30000000000, 12, 'op-6'),
+  ('demo-results-calc-1-e13', 'demo-results-calc-1', 1733900030800, 'SYSTEM', 'latency',
+   '{"latencyMs":380,"actionType":"tap","packageName":"com.miui.calculator","screenClass":"Home","hung":false,"actionAtMs":1733900030000,"demo":true}', 30800000000, 13, 'op-6');
 
 INSERT INTO events (id, session_id, timestamp_ms, source, type, payload_json, elapsed_realtime_nanos, seq, operator_action_id)
 VALUES
@@ -74,4 +84,7 @@ VALUES
   ('demo-results-fail-1-e2', 'demo-results-fail-1', 1733903008000, 'SYSTEM', 'latency',
    '{"latencyMs":5200,"actionType":"tap","packageName":"com.example.shop","screenClass":"CartActivity","hung":true,"actionAtMs":1733903002000,"demo":true}', 8000000000, 2, 'op-f1'),
   ('demo-results-fail-1-e3', 'demo-results-fail-1', 1733903010000, 'SYSTEM', 'session_error',
-   '{"message":"timeout","demo":true}', 10000000000, 3, NULL);
+   '{"message":"timeout","demo":true}', 10000000000, 3, NULL),
+  -- Универсальный признак экрана ошибки (класс), без привязки к пакету
+  ('demo-results-fail-1-e4', 'demo-results-fail-1', 1733903012000, 'TARGET_APP', 'window_state_changed',
+   '{"className":"SomethingErrorActivity","packageName":"com.example.shop","title":"Something went wrong","demo":true}', 12000000000, 4, NULL);
