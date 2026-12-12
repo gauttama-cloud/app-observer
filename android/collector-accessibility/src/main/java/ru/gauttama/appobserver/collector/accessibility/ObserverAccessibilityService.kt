@@ -15,12 +15,15 @@ import kotlinx.serialization.json.put
 import ru.gauttama.appobserver.core.model.EventClock
 import ru.gauttama.appobserver.core.model.EventSource
 import ru.gauttama.appobserver.core.model.EventTimeStamp
+import ru.gauttama.appobserver.core.model.FrameRedactLogic
+import ru.gauttama.appobserver.core.model.LocalMaskingGate
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.OperatorTap
 import ru.gauttama.appobserver.core.model.PackageAllowlistFilter
 import ru.gauttama.appobserver.core.model.PasswordMasker
 import ru.gauttama.appobserver.core.model.PiiMasker
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Пассивный приёмник Accessibility **только** из allowlist пакетов.
@@ -33,11 +36,15 @@ import java.util.UUID
  *
  * Тапы оператора: TYPE_VIEW_CLICKED / LONG_CLICKED → событие [OperatorTap.EVENT_TYPE]
  * с bounds элемента (не координаты пальца), без сырого текста.
+ *
+ * Дополнительно: bounds узлов с цифрами/password →
+ * [AccessibilitySessionBridge.publishRedactBounds] для маски кадров (без сырого текста).
  */
 class ObserverAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val ownPackage: String by lazy { packageName }
+    private val lastRedactPublishElapsedMs = AtomicLong(0L)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -84,6 +91,7 @@ class ObserverAccessibilityService : AccessibilityService() {
                 AccessibilitySessionBridge.lastScreenClass = it
             }
         }
+        maybePublishRedactBounds(event.eventType)
 
         val stamp = EventClock.system().stamp()
         val source = event.source
@@ -133,6 +141,64 @@ class ObserverAccessibilityService : AccessibilityService() {
         AccessibilitySessionBridge.markServiceConnected(false)
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun maybePublishRedactBounds(eventType: Int) {
+        val interesting = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        if (!interesting) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastRedactPublishElapsedMs.get()
+        if (now - prev < 250L) return
+        if (!lastRedactPublishElapsedMs.compareAndSet(prev, now)) return
+        scope.launch {
+            val root = rootInActiveWindow ?: return@launch
+            try {
+                val screen = Rect()
+                root.getBoundsInScreen(screen)
+                val nodes = ArrayList<FrameRedactLogic.TextNode>(32)
+                collectTextNodes(root, nodes)
+                val bounds = FrameRedactLogic.collectRedactBounds(
+                    nodes = nodes,
+                    frameWidth = screen.width().coerceAtLeast(1),
+                    frameHeight = screen.height().coerceAtLeast(1),
+                    padPx = 6,
+                )
+                AccessibilitySessionBridge.publishRedactBounds(bounds)
+            } catch (t: Throwable) {
+                AccessibilitySessionBridge.recordError(
+                    "a11y.redactBounds: ${t.javaClass.simpleName}: ${t.message}",
+                )
+            } finally {
+                recycleQuietly(root)
+            }
+        }
+    }
+
+    private fun collectTextNodes(
+        node: AccessibilityNodeInfo,
+        out: MutableList<FrameRedactLogic.TextNode>,
+    ) {
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        out.add(
+            FrameRedactLogic.TextNode(
+                text = node.text?.toString(),
+                contentDescription = node.contentDescription?.toString(),
+                hint = node.hintText?.toString(),
+                isPassword = node.isPassword,
+                bounds = FrameRedactLogic.Bounds(r.left, r.top, r.right, r.bottom),
+            ),
+        )
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                collectTextNodes(child, out)
+            } finally {
+                recycleQuietly(child)
+            }
+        }
     }
 
     private fun applyPackageNames(allowlist: Set<String>) {
@@ -239,23 +305,33 @@ class ObserverAccessibilityService : AccessibilityService() {
     private fun buildPayload(event: AccessibilityEvent, source: AccessibilityNodeInfo?): String {
         val isPassword = source?.isPassword == true
         val rawText = event.text.joinToString(separator = " ") { it?.toString().orEmpty() }
-        val maskedText = PiiMasker.maskText(
-            PasswordMasker.maskIfNeeded(
-                text = rawText.ifBlank { null },
-                isPassword = isPassword,
-                hintText = source?.hintText?.toString(),
-                contentDescription = event.contentDescription?.toString(),
-                viewId = source?.viewIdResourceName,
-            ),
-        )
-        val maskedDesc = PiiMasker.maskText(event.contentDescription?.toString())
+        val maskingActive = LocalMaskingGate.isMaskingActive()
+        val textOut = if (maskingActive) {
+            PiiMasker.maskText(
+                PasswordMasker.maskIfNeeded(
+                    text = rawText.ifBlank { null },
+                    isPassword = isPassword,
+                    hintText = source?.hintText?.toString(),
+                    contentDescription = event.contentDescription?.toString(),
+                    viewId = source?.viewIdResourceName,
+                ),
+            )
+        } else {
+            rawText.ifBlank { null }
+        }
+        val descOut = if (maskingActive) {
+            PiiMasker.maskText(event.contentDescription?.toString())
+        } else {
+            event.contentDescription?.toString()
+        }
         return buildJsonObject {
             put("packageName", event.packageName?.toString())
             put("className", event.className?.toString())
-            put("text", maskedText)
-            put("contentDescription", maskedDesc)
+            put("text", textOut)
+            put("contentDescription", descOut)
             put("viewId", source?.viewIdResourceName)
             put("isPassword", isPassword)
+            put("maskingActive", maskingActive)
             put("itemCount", event.itemCount)
             put("fromIndex", event.fromIndex)
             put("toIndex", event.toIndex)

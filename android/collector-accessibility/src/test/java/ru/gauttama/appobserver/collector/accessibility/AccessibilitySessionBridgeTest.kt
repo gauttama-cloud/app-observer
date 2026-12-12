@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import ru.gauttama.appobserver.core.model.EventSource
+import ru.gauttama.appobserver.core.model.FrameRedactLogic
 import ru.gauttama.appobserver.core.model.ObserverEvent
 
 class AccessibilitySessionBridgeTest {
@@ -16,6 +17,7 @@ class AccessibilitySessionBridgeTest {
     fun setUp() {
         AccessibilitySessionBridge.clearSessionRuntime()
         AccessibilitySessionBridge.onAllowlistChanged = null
+        AccessibilitySessionBridge.onRedactBoundsChanged = null
         AccessibilitySessionBridge.resetDiagnostics()
     }
 
@@ -23,6 +25,7 @@ class AccessibilitySessionBridgeTest {
     fun tearDown() {
         AccessibilitySessionBridge.clearSessionRuntime()
         AccessibilitySessionBridge.onAllowlistChanged = null
+        AccessibilitySessionBridge.onRedactBoundsChanged = null
         AccessibilitySessionBridge.resetDiagnostics()
     }
 
@@ -103,9 +106,23 @@ class AccessibilitySessionBridgeTest {
     fun `clearSessionRuntime clears active session and sink`() {
         AccessibilitySessionBridge.activeSessionId = "s1"
         AccessibilitySessionBridge.eventSink = EventSink { }
+        AccessibilitySessionBridge.publishRedactBounds(
+            listOf(FrameRedactLogic.Bounds(1, 2, 3, 4)),
+        )
         AccessibilitySessionBridge.clearSessionRuntime()
         assertNull(AccessibilitySessionBridge.activeSessionId)
         assertNull(AccessibilitySessionBridge.eventSink)
+        assertTrue(AccessibilitySessionBridge.latestRedactBounds.isEmpty())
+    }
+
+    @Test
+    fun `publishRedactBounds stores and notifies callback`() {
+        var seen: List<FrameRedactLogic.Bounds>? = null
+        AccessibilitySessionBridge.onRedactBoundsChanged = { seen = it }
+        val bounds = listOf(FrameRedactLogic.Bounds(10, 20, 30, 40))
+        AccessibilitySessionBridge.publishRedactBounds(bounds)
+        assertEquals(bounds, AccessibilitySessionBridge.latestRedactBounds)
+        assertEquals(bounds, seen)
     }
 
     @Test

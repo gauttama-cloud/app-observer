@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -39,8 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,7 +64,6 @@ fun SessionScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     val mediaProjectionLauncher = rememberLauncherForActivityResult(
@@ -92,13 +93,30 @@ fun SessionScreen(
         }
     }
 
+    val pageScroll = rememberScrollState()
     Scaffold { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 12.dp)
+                .verticalScroll(pageScroll),
         ) {
+            if (state.maskingDisabledDebug) {
+                Text(
+                    text = "МАСКИРОВКА ВЫКЛЮЧЕНА — сырые данные только на телефоне, " +
+                        "выгрузка на сервер ЗАБЛОКИРОВАНА. Авто-вкл через ≤30 мин / при «Старт».",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp)
+                        .background(Color(0xFFB71C1C), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
             CompactSessionHeader(
                 state = state,
                 onStart = {
@@ -119,7 +137,7 @@ fun SessionScreen(
                 onAccessibility = { DevicePowerHints.openAccessibilitySettings(context) },
                 onFocusAppList = {
                     scope.launch {
-                        listState.animateScrollToItem(0)
+                        pageScroll.animateScrollTo(pageScroll.maxValue)
                     }
                 },
                 onExport = {
@@ -135,6 +153,33 @@ fun SessionScreen(
             DiagnosticsPanel(state = state)
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            // Сразу под диагностикой — иначе на узком экране тоггл уезжает за LazyColumn.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Отключить маскировку (отладка)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.maskingDisabledDebug) {
+                            Color(0xFFB71C1C)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    Text(
+                        "По умолчанию маска ВКЛ. Сырьё только локально; выгрузка блокируется. " +
+                            "Авто-вкл 30 мин / при «Старт».",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = state.maskingDisabledDebug,
+                    onCheckedChange = viewModel::setMaskingDisabledDebug,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -256,27 +301,33 @@ fun SessionScreen(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (state.appsLoading && state.apps.isEmpty()) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                    ) {
-                        items(state.displayApps, key = { it.packageName }) { app ->
-                            val checked = app.packageName in state.allowlist
-                            AppAllowlistRow(
-                                app = app,
-                                checked = checked,
-                                enabled = !state.isRecording,
-                                onToggle = { selected ->
-                                    viewModel.toggleApp(app.packageName, app.label, selected)
-                                },
-                            )
-                            HorizontalDivider()
-                        }
+            // Список приложений внутри verticalScroll родителя — без nested LazyColumn.
+            if (state.appsLoading && state.apps.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp),
+                ) {
+                    state.displayApps.forEach { app ->
+                        val checked = app.packageName in state.allowlist
+                        AppAllowlistRow(
+                            app = app,
+                            checked = checked,
+                            enabled = !state.isRecording,
+                            onToggle = { selected ->
+                                viewModel.toggleApp(app.packageName, app.label, selected)
+                            },
+                        )
+                        HorizontalDivider()
                     }
                 }
             }
@@ -299,6 +350,12 @@ private fun DiagnosticsPanel(state: SessionUiState) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text("Диагностика", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "маскировка: ${if (state.maskingDisabledDebug) "ВЫКЛ (debug, upload blocked)" else "вкл"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.maskingDisabledDebug) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (state.maskingDisabledDebug) FontWeight.Bold else FontWeight.Normal,
+        )
         Text(
             "служба в настройках: ${DiagnosticsUiLogic.yesNo(state.accessibilityEnabled)}",
             style = MaterialTheme.typography.bodySmall,

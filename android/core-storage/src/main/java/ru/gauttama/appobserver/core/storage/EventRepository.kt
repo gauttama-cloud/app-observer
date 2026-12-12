@@ -3,6 +3,7 @@ package ru.gauttama.appobserver.core.storage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ru.gauttama.appobserver.core.model.BufferBudgets
+import ru.gauttama.appobserver.core.model.LocalMaskingGate
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.PiiMasker
 import ru.gauttama.appobserver.core.model.SessionInfo
@@ -19,14 +20,21 @@ class EventRepository(
      * Структурные типы (`latency`, `voice_frustration`, маркеры сессии) не содержат
      * свободного текста пользователя — полный [PiiMasker.maskText] по JSON уничтожил бы
      * числовые поля (`latencyMs`). Для них payload пишется как есть.
+     *
+     * Если [LocalMaskingGate] выключен (отладка): пишем сырой payload локально и сразу
+     * помечаем `uploaded=true`, чтобы сырьё **никогда** не ушло на сервер даже после
+     * повторного включения маски.
      */
     suspend fun appendEvent(event: ObserverEvent) {
-        val sanitized = if (event.type in STRUCTURAL_TYPES) {
-            event
-        } else {
-            event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+        val maskingActive = LocalMaskingGate.isMaskingActive()
+        val sanitized = when {
+            event.type in STRUCTURAL_TYPES -> event
+            maskingActive -> event.copy(payloadJson = PiiMasker.maskText(event.payloadJson) ?: "{}")
+            else -> event
         }
-        eventDao.insert(EventEntity.fromDomain(sanitized))
+        // Сырые (debug) события — local-only: uploaded=true ⇒ upload worker их не берёт.
+        val localOnly = !maskingActive && event.type !in STRUCTURAL_TYPES
+        eventDao.insert(EventEntity.fromDomain(sanitized, uploaded = localOnly))
         enforceBudgets()
     }
 

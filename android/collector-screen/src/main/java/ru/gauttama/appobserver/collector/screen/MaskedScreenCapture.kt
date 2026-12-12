@@ -13,6 +13,8 @@ import android.os.HandlerThread
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
+import ru.gauttama.appobserver.core.model.FrameRedactLogic
+import ru.gauttama.appobserver.core.model.LocalMaskingGate
 import ru.gauttama.appobserver.core.model.MaskedFrame
 import ru.gauttama.appobserver.core.model.MaskedFramePolicy
 import java.util.UUID
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Пассивный захват кадров через MediaProjection → VirtualDisplay → ImageReader.
  * Основной режим — по событиям (смена окна / жест) + потолок [MaskedFramePolicy.maxFps].
  * Маска ПДн накладывается до даунскейла внутри [FramePixelMasker].
+ * Bounds из a11y — экранные координаты; масштабируются к VirtualDisplay.
  */
 class MaskedScreenCapture(
     private val context: Context,
@@ -44,6 +47,10 @@ class MaskedScreenCapture(
     @Volatile private var redact: List<FramePixelMasker.RedactRect> = emptyList()
     @Volatile private var onFrame: ((MaskedFrame) -> Unit)? = null
     @Volatile private var lastHash: Long? = null
+    @Volatile private var captureWidth: Int = 0
+    @Volatile private var captureHeight: Int = 0
+    @Volatile private var screenWidth: Int = 0
+    @Volatile private var screenHeight: Int = 0
 
     fun isRunning(): Boolean = running.get()
 
@@ -58,10 +65,14 @@ class MaskedScreenCapture(
         this.projection = mediaProjection
         lastHash = null
         val metrics = displayMetrics()
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
         // VirtualDisplay держим умеренным: не полный 1080p, но выше финального maxWidth —
         // маска ПДн идёт на этом разрешении до даунскейла в masker.
         val width = metrics.widthPixels.coerceAtMost((policy.maxWidthPx * 2).coerceAtLeast(720))
         val height = (metrics.heightPixels * (width.toFloat() / metrics.widthPixels)).toInt().coerceAtLeast(1)
+        captureWidth = width
+        captureHeight = height
         val density = metrics.densityDpi
 
         val ht = HandlerThread("masked-screen-capture").also { it.start() }
@@ -170,7 +181,14 @@ class MaskedScreenCapture(
                 // Для forced тоже обновляем hash, но не скипаем.
                 lastHash = hash
             }
-            val masked = FramePixelMasker.maskToJpeg(bitmap, policy, redact)
+            val applyMasking = LocalMaskingGate.isMaskingActive()
+            val scaledRedact = if (applyMasking) scaleRedactToCapture(redact) else emptyList()
+            val masked = FramePixelMasker.maskToJpeg(
+                source = bitmap,
+                policy = policy,
+                redact = scaledRedact,
+                applyMasking = applyMasking,
+            )
             if (!bitmap.isRecycled) bitmap.recycle()
             val sid = sessionId ?: return
             val frame = MaskedFrame(
@@ -181,7 +199,7 @@ class MaskedScreenCapture(
                 width = masked.width,
                 height = masked.height,
                 mime = masked.mime,
-                masked = true,
+                masked = masked.masked,
                 pixelateBlock = masked.pixelateBlock,
                 packageName = packageName,
                 screenClass = screenClass,
@@ -214,6 +232,25 @@ class MaskedScreenCapture(
             if (cropped !== bitmap) bitmap.recycle()
             cropped
         }
+    }
+
+    private fun scaleRedactToCapture(
+        screenBounds: List<FramePixelMasker.RedactRect>,
+    ): List<FramePixelMasker.RedactRect> {
+        if (screenBounds.isEmpty()) return emptyList()
+        val sw = screenWidth
+        val sh = screenHeight
+        val cw = captureWidth
+        val ch = captureHeight
+        if (sw <= 0 || sh <= 0 || cw <= 0 || ch <= 0) return screenBounds
+        if (sw == cw && sh == ch) return screenBounds
+        return FrameRedactLogic.scaleBounds(
+            bounds = screenBounds.map { it.toLogic() },
+            srcWidth = sw,
+            srcHeight = sh,
+            dstWidth = cw,
+            dstHeight = ch,
+        ).map { FramePixelMasker.RedactRect.fromLogic(it) }
     }
 
     private fun displayMetrics(): DisplayMetrics {

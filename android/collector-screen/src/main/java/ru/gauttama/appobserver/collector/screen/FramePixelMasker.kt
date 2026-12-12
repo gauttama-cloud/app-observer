@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import ru.gauttama.appobserver.core.model.FrameRedactLogic
 import ru.gauttama.appobserver.core.model.MaskedFramePolicy
 import java.io.ByteArrayOutputStream
 
@@ -12,8 +13,8 @@ import java.io.ByteArrayOutputStream
  * Маскирование кадра на устройстве **до** выгрузки.
  *
  * Порядок (важен для ПДн):
- * 1) на **полном** разрешении захвата — чёрные redact-прямоугольники (password/sensitive bounds)
- *    и опциональный digit-like pass;
+ * 1) на **полном** разрешении захвата — чёрные redact-прямоугольники
+ *    (password + любые a11y-тексты с цифрами) и усиленный digit/text pass;
  * 2) даунскейл до [MaskedFramePolicy.maxWidthPx];
  * 3) лёгкая пикселизация (добивка мелкого текста) + JPEG/WebP.
  *
@@ -21,27 +22,36 @@ import java.io.ByteArrayOutputStream
  */
 object FramePixelMasker {
 
-    data class RedactRect(val left: Int, val top: Int, val right: Int, val bottom: Int)
+    data class RedactRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        fun toLogic(): FrameRedactLogic.Bounds = FrameRedactLogic.Bounds(left, top, right, bottom)
+
+        companion object {
+            fun fromLogic(b: FrameRedactLogic.Bounds) = RedactRect(b.left, b.top, b.right, b.bottom)
+        }
+    }
 
     fun maskToJpeg(
         source: Bitmap,
         policy: MaskedFramePolicy = MaskedFramePolicy.DEFAULT,
         redact: List<RedactRect> = emptyList(),
+        /** false = отладка: без redact/digit/pixelate (только даунскейл+сжатие). */
+        applyMasking: Boolean = true,
     ): MaskedJpeg {
         // 1) Маска на полном разрешении (копия, исходник не портим).
         val full = source.copy(Bitmap.Config.ARGB_8888, true)
-        if (policy.redactPasswordBounds && redact.isNotEmpty()) {
+        if (applyMasking && policy.redactPasswordBounds && redact.isNotEmpty()) {
             val canvas = Canvas(full)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
             for (r in redact) {
+                if (r.right <= r.left || r.bottom <= r.top) continue
                 canvas.drawRect(Rect(r.left, r.top, r.right, r.bottom), paint)
             }
         }
-        if (policy.redactDigitLikeRegions) {
+        if (applyMasking && policy.redactDigitLikeRegions) {
             redactDigitLikeInPlace(full)
         }
 
-        // 2) Даунскейл уже после маски.
+        // 2) Даунскейл уже после маски (или без неё в debug).
         val scaled = scaleDown(full, policy.maxWidthPx)
         if (scaled !== full) {
             full.recycle()
@@ -50,8 +60,10 @@ object FramePixelMasker {
             if (it !== scaled) scaled.recycle()
         }
 
-        // 3) Пикселизация + сжатие.
-        pixelateInPlace(working, policy.pixelateBlockPx)
+        // 3) Пикселизация + сжатие (пикселизация только при активной маске).
+        if (applyMasking) {
+            pixelateInPlace(working, policy.pixelateBlockPx)
+        }
         val out = ByteArrayOutputStream()
         val useWebp = policy.preferWebp
         val ok = if (useWebp) {
@@ -68,58 +80,38 @@ object FramePixelMasker {
             bytes = out.toByteArray(),
             width = working.width,
             height = working.height,
-            pixelateBlock = policy.pixelateBlockPx,
+            pixelateBlock = if (applyMasking) policy.pixelateBlockPx else 0,
             mime = mime,
+            masked = applyMasking,
         )
         if (working !== source) working.recycle()
         return result
     }
 
     /**
-     * Грубый pass без OCR: небольшие высококонтрастные «чернильные» пятна
-     * (часто цифры/иконки текста) заливаются средне-серым на полном разрешении.
+     * Усиленный pass без OCR:
+     * - bidirectional stroke detector (тёмные и светлые штрихи, в т.ч. толстые цифры таймера);
+     * - тайлы с высокой плотностью рёбер (крупный текст) → заливка серым.
      */
     fun redactDigitLikeInPlace(bitmap: Bitmap) {
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        // Локальный контраст 3×3: если центр сильно темнее соседей — кандидаты «штриха».
         val mark = BooleanArray(pixels.size)
-        for (y in 1 until h - 1) {
-            for (x in 1 until w - 1) {
-                val i = y * w + x
-                val c = luminance(pixels[i])
-                var sum = 0
-                for (dy in -1..1) {
-                    for (dx in -1..1) {
-                        if (dx == 0 && dy == 0) continue
-                        sum += luminance(pixels[(y + dy) * w + (x + dx)])
-                    }
-                }
-                val avg = sum / 8
-                if (avg - c >= 48 && c < 140) {
-                    mark[i] = true
-                }
-            }
-        }
-        // Расширяем метки и заливаем блоками 4×4 — цифры пропадают, layout остаётся.
-        val gray = Color.rgb(0x66, 0x66, 0x66)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                if (!mark[y * w + x]) continue
-                val y0 = (y - 1).coerceAtLeast(0)
-                val y1 = (y + 2).coerceAtMost(h)
-                val x0 = (x - 1).coerceAtLeast(0)
-                val x1 = (x + 2).coerceAtMost(w)
-                for (yy in y0 until y1) {
-                    val row = yy * w
-                    for (xx in x0 until x1) {
-                        pixels[row + xx] = gray
-                    }
-                }
-            }
-        }
+        FrameRedactLogic.markStrokePixels(pixels, w, h, mark, contrast = 36)
+        // Крупные глифы: edge-density тайлы (толстые штрихи с плоским центром).
+        FrameRedactLogic.markHighContrastTextTiles(
+            pixels = pixels,
+            width = w,
+            height = h,
+            tile = 16,
+            edgeThreshold = 28,
+            minEdgeFraction = 0.07f,
+            mark = mark,
+        )
+        val dilated = FrameRedactLogic.dilateMarks(mark, w, h, radius = 3)
+        FrameRedactLogic.fillMarkedGray(pixels, dilated, gray = Color.rgb(0x66, 0x66, 0x66))
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
@@ -179,7 +171,7 @@ object FramePixelMasker {
         val lum = IntArray(64)
         for (y in 0 until 8) {
             for (x in 0 until 8) {
-                val v = luminance(tiny.getPixel(x, y))
+                val v = FrameRedactLogic.luminance(tiny.getPixel(x, y))
                 lum[y * 8 + x] = v
                 sum += v
             }
@@ -211,18 +203,12 @@ object FramePixelMasker {
         return Bitmap.createScaledBitmap(source, maxWidth, h, true)
     }
 
-    private fun luminance(c: Int): Int {
-        val r = (c ushr 16) and 0xff
-        val g = (c ushr 8) and 0xff
-        val b = c and 0xff
-        return (r * 3 + g * 4 + b) / 8
-    }
-
     data class MaskedJpeg(
         val bytes: ByteArray,
         val width: Int,
         val height: Int,
         val pixelateBlock: Int,
         val mime: String,
+        val masked: Boolean = true,
     )
 }

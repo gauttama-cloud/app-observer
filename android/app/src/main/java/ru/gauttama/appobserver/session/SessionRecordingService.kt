@@ -135,6 +135,8 @@ class SessionRecordingService : Service() {
 
         val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString()
         val allowlist = intent.getStringArrayListExtra(EXTRA_ALLOWLIST)?.toSet().orEmpty()
+        // Новая сессия: маскировка всегда вкл (отладочный тоггл сбрасывается).
+        consentStore.onSessionStartResetMasking()
 
         ensureChannel()
         val notification = buildQuietNotification()

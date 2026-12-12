@@ -1,8 +1,10 @@
 package ru.gauttama.appobserver.core.model
 
 /**
- * Конверт замаскированного кадра для выгрузки.
- * [masked] обязан быть true — сервер отвергает иначе.
+ * Конверт кадра экрана.
+ * Для **выгрузки** [masked] обязан быть true ([FrameUploadBuffer] / сервер).
+ * При локальной отладке с выключенной маской допускается `masked=false` —
+ * такие кадры не ставятся в очередь выгрузки.
  */
 data class MaskedFrame(
     val id: String,
@@ -16,11 +18,10 @@ data class MaskedFrame(
     val pixelateBlock: Int,
     val packageName: String? = null,
     val screenClass: String? = null,
-    /** JPEG/WebP байты уже после маскирования. */
+    /** JPEG/WebP байты (после маскирования, если [masked]=true). */
     val bytes: ByteArray,
 ) {
     init {
-        require(masked) { "Кадр без masked=true нельзя выгружать" }
         require(bytes.isNotEmpty()) { "пустой кадр" }
     }
 
