@@ -766,3 +766,85 @@ button,
     grid-column: 1 / -1;
   }
 }
+
+/* AO-26 settings */
+.page {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: var(--pad);
+}
+.page-head h1 {
+  margin: 8px 0 4px;
+  font-size: 1.45rem;
+}
+.page-head .lede {
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.card-warn {
+  background: color-mix(in srgb, var(--bad) 12%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line));
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.settings-login,
+.settings-panel {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.settings-login label,
+.settings-panel label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.92rem;
+}
+.settings-login input,
+.settings-panel input[type="text"],
+.settings-panel input:not([type="checkbox"]) {
+  min-height: var(--touch);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.toggle-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.toggle-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.toggle-list p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.error {
+  color: var(--bad);
+}
+.meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+button.ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-height: var(--touch);
+  padding: 0 14px;
+  cursor: pointer;
+}

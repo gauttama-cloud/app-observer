@@ -25,6 +25,9 @@ import ru.gauttama.appobserver.collector.voice.VoiceCommentCollector
 import ru.gauttama.appobserver.collector.voice.VoiceFrustrationMonitor
 import ru.gauttama.appobserver.config.ObserverSettingsStore
 import ru.gauttama.appobserver.config.RemoteConfigClient
+import ru.gauttama.appobserver.config.RemoteTogglesSync
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import ru.gauttama.appobserver.core.model.AppListOrdering
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.core.model.UploadConstraints
@@ -132,6 +135,7 @@ class SessionViewModel @Inject constructor(
     private val deviceIdentity: DeviceIdentity,
     private val uploadConstraints: UploadConstraints,
     private val remoteConfigClient: RemoteConfigClient,
+    private val remoteTogglesSync: RemoteTogglesSync,
     private val sessionExporter: SessionExporter,
     private val uploadScheduler: SessionUploadScheduler,
 ) : ViewModel() {
@@ -217,6 +221,20 @@ class SessionViewModel @Inject constructor(
                 Log.i(TAG, "GET /config недоступен (опционально): ${e.message}")
             }
         }
+        // AO-26: poll тоглов с сервера (LWW); локальные изменения пушим отдельно.
+        viewModelScope.launch {
+            while (isActive) {
+                remoteTogglesSync.pollAndApply(deviceIdentity.hashedDeviceToken())
+                refreshConsent()
+                delay(TOGGLES_POLL_MS)
+            }
+        }
+    }
+
+    private fun pushTogglesAsync() {
+        viewModelScope.launch {
+            remoteTogglesSync.pushLocal(deviceIdentity.hashedDeviceToken())
+        }
     }
 
     private fun statusFor(
@@ -283,6 +301,14 @@ class SessionViewModel @Inject constructor(
     fun setAiAnalysisOptIn(enabled: Boolean) {
         consentStore.setAiAnalysisOptIn(enabled)
         _state.update { it.copy(aiAnalysisOptIn = enabled) }
+        pushTogglesAsync()
+    }
+
+    /** Голосовой комментарий (не триггер мата). По умолчанию выкл. */
+    fun setVoiceOptIn(enabled: Boolean) {
+        consentStore.setVoiceOptIn(enabled)
+        _state.update { it.copy(voiceEnabled = enabled) }
+        pushTogglesAsync()
     }
 
     /**
@@ -305,6 +331,7 @@ class SessionViewModel @Inject constructor(
                 },
             )
         }
+        pushTogglesAsync()
     }
 
     /**
@@ -324,6 +351,7 @@ class SessionViewModel @Inject constructor(
                 },
             )
         }
+        pushTogglesAsync()
     }
 
     /**
@@ -359,6 +387,7 @@ class SessionViewModel @Inject constructor(
                 },
             )
         }
+        pushTogglesAsync()
     }
 
     fun grantConsentForSkeleton() {
@@ -616,5 +645,6 @@ class SessionViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "SessionViewModel"
+        private const val TOGGLES_POLL_MS = 30_000L
     }
 }

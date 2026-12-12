@@ -221,6 +221,23 @@ fun SessionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Голосовой комментарий", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "По умолчанию выкл. Отдельный канал комментария (не триггер мата).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = state.voiceEnabled,
+                    onCheckedChange = viewModel::setVoiceOptIn,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Голосовой триггер (мат)", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         if (state.voiceFrustrationAvailable) {

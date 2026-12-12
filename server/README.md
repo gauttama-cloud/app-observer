@@ -12,7 +12,9 @@ docker compose up -d
 По умолчанию `:8080`, БД `jdbc:postgresql://localhost:5432/app_observer`.
 
 Переменные: `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`,
-`DEVICE_SHARED_KEY` / `DEVICE_ALLOWED_TOKENS`, `ADMIN_TOKEN`, `MAX_BODY_BYTES`.
+`DEVICE_SHARED_KEY` / `DEVICE_ALLOWED_TOKENS`, `ADMIN_TOKEN`, `ADMIN_PASSWORD_HASH` (bcrypt, fail-closed), `MAX_BODY_BYTES`.
+
+Пароль экрана тоглов Ilia задаёт сам: `./scripts/set-admin-password.sh` (stdin без эха → только хэш в `.env`). См. `docs/server-deploy.md`.
 
 ## Production (VPS)
 

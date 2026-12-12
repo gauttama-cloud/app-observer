@@ -11,16 +11,40 @@ export function token(): string {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  return apiSend<T>("GET", path);
+}
+
+export async function apiSend<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(extraHeaders || {}),
+  };
   const t = token();
-  if (t) headers.Authorization = `Bearer ${t}`;
+  if (t && !headers.Authorization && !headers["X-Admin-Session"]) {
+    headers.Authorization = `Bearer ${t}`;
+  }
+  if (body !== undefined) headers["Content-Type"] = "application/json";
 
   const url = `${base}/api${path}`;
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { error?: string }).error || `Ошибка ${res.status}`);
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(
+      (errBody as { error?: string; message?: string }).error ||
+        (errBody as { message?: string }).message ||
+        `Ошибка ${res.status}`,
+    );
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 

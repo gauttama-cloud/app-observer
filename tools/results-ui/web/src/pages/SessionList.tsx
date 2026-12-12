@@ -98,6 +98,9 @@ export function SessionList({ base }: Props) {
         <div class="brand">
           App Observer <span>· результаты</span>
         </div>
+        <a class="back-link" href={`${base}/settings`}>
+          Настройки
+        </a>
         <a class="back-link" href={`${base}/compare`}>
           Сравнение прогонов
         </a>
