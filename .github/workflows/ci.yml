@@ -123,3 +123,50 @@ jobs:
             sleep $((i * 20))
           done
           exit 1
+
+  results-ui:
+    name: Results UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/results-ui
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: app_observer
+          POSTGRES_USER: app_observer
+          POSTGRES_PASSWORD: app_observer
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app_observer -d app_observer"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/results-ui/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Reset DB (schema, seed, results_ro)
+        env:
+          DATABASE_ADMIN_URL: postgresql://app_observer:app_observer@127.0.0.1:5432/app_observer
+          RESULTS_PG_PASSWORD: results_ro_local
+        run: npm run db:reset
+
+      - name: Test
+        env:
+          DATABASE_URL: postgresql://results_ro:results_ro_local@127.0.0.1:5432/app_observer
+        run: npm test
+
+      - name: Build
+        run: npm run build

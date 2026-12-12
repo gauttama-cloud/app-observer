@@ -1,0 +1,36 @@
+# Локальный стенд: Postgres + Results UI (не для Beget).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: app_observer
+      POSTGRES_USER: app_observer
+      POSTGRES_PASSWORD: app_observer
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - ./sql/03-readonly-local.sql:/docker-entrypoint-initdb.d/03-readonly-local.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_observer -d app_observer"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  results-ui:
+    build:
+      context: .
+      args:
+        BASE_PATH: ""
+    environment:
+      DATABASE_URL: postgresql://results_ro:results_ro_local@postgres:5432/app_observer
+      PORT: "8090"
+      BASE_PATH: ""
+      RESULTS_UI_TOKEN: local-dev-token
+      BIND_HOST: "0.0.0.0"
+    ports:
+      - "8090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
