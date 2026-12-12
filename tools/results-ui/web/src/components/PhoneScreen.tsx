@@ -10,6 +10,12 @@ type Cue = {
   packageName: string | null;
 };
 
+type Overlay = {
+  hung: boolean;
+  latencyMs: number | null;
+  label: string | null;
+};
+
 type Props = {
   mode: "frames" | "reconstructed";
   note: string;
@@ -18,10 +24,17 @@ type Props = {
   apiBase: string;
   token: string;
   highlight?: { x: number; y: number } | null;
+  /** Текущее действие: задержка / зависание — синхронно с плеером. */
+  overlay?: Overlay | null;
   /** Условный размер экрана для реконструкции / теплокарты. */
   logicalWidth?: number;
   logicalHeight?: number;
 };
+
+function formatOverlayMs(ms: number | null): string {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} с` : `${Math.round(ms)} мс`;
+}
 
 /** Живой / текущий экран: кадр если есть, иначе реконструкция по screenClass. */
 export function PhoneScreen({
@@ -32,6 +45,7 @@ export function PhoneScreen({
   apiBase,
   token,
   highlight,
+  overlay = null,
   logicalWidth = 1080,
   logicalHeight = 2340,
 }: Props) {
@@ -40,7 +54,7 @@ export function PhoneScreen({
 
   return (
     <div class="phone-wrap">
-      <div class="phone-bezel" aria-label="Экран устройства">
+      <div class={`phone-bezel ${overlay?.hung ? "phone-bezel--hung" : ""}`} aria-label="Экран устройства">
         {src ? (
           <img class="phone-frame" src={src} alt={frame?.screenClass || "кадр"} />
         ) : (
@@ -57,6 +71,12 @@ export function PhoneScreen({
               top: `${(highlight.y / logicalHeight) * 100}%`,
             }}
           />
+        )}
+        {overlay && (overlay.hung || overlay.latencyMs != null || overlay.label) && (
+          <div class={`phone-overlay ${overlay.hung ? "bad" : ""}`}>
+            {overlay.hung ? "Зависание" : overlay.label || "Действие"}
+            {overlay.latencyMs != null ? ` · ${formatOverlayMs(overlay.latencyMs)}` : ""}
+          </div>
         )}
       </div>
       <p class="phone-note">

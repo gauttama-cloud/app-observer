@@ -17,6 +17,11 @@ export type SessionRow = {
   avgLatencyMs: number | null;
   hungCount: number;
   frameCount: number;
+  /** Число тапов (view_clicked / tap / click / long click). */
+  tapCount: number;
+  /** Превью последнего masked-кадра для списка (если таблица есть). */
+  previewFrameId: string | null;
+  previewImagePath: string | null;
   /** Σ latencyMs (latency/ui_latency). */
   sumLatencyMs: number;
   /** Σ latencyMs где hung=true. */
@@ -232,6 +237,9 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
   const frameCountExpr = hasFrames
     ? `(SELECT count(*)::int FROM session_frames f WHERE f.session_id = s.id AND f.masked = true)`
     : `0`;
+  const previewFrameExpr = hasFrames
+    ? `(SELECT f.id FROM session_frames f WHERE f.session_id = s.id AND f.masked = true ORDER BY f.seq DESC, f.timestamp_ms DESC LIMIT 1)`
+    : `NULL`;
 
   const sql = `
     SELECT
@@ -242,6 +250,12 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
       s.status,
       s.device_token,
       (SELECT count(*)::int FROM events e WHERE e.session_id = s.id) AS event_count,
+      (
+        SELECT count(*)::int
+        FROM events e
+        WHERE e.session_id = s.id
+          AND lower(e.type) IN ('tap', 'view_clicked', 'view_long_clicked', 'click')
+      ) AS tap_count,
       (
         SELECT avg(
           CASE
@@ -292,7 +306,8 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
         SELECT coalesce(max(e.timestamp_ms), s.started_at_ms)
         FROM events e WHERE e.session_id = s.id
       ) AS last_event_ms,
-      ${frameCountExpr} AS frame_count
+      ${frameCountExpr} AS frame_count,
+      ${previewFrameExpr} AS preview_frame_id
     FROM sessions s
     ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY s.started_at_ms DESC
@@ -305,8 +320,10 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
     const endedAtMs = row.ended_at_ms == null ? null : Number(row.ended_at_ms);
     const lastEventMs = Number(row.last_event_ms ?? startedAtMs);
     const endForDuration = endedAtMs != null ? endedAtMs : lastEventMs;
+    const id = row.id as string;
+    const previewFrameId = (row.preview_frame_id as string | null) ?? null;
     return {
-      id: row.id as string,
+      id,
       targetPackage: (row.target_package as string | null) ?? null,
       startedAtMs,
       endedAtMs,
@@ -316,6 +333,11 @@ export async function listSessions(db: pg.Pool, filters: SessionFilters = {}): P
       avgLatencyMs: num(row.avg_latency_ms),
       hungCount: Number(row.hung_count ?? 0),
       frameCount: Number(row.frame_count ?? 0),
+      tapCount: Number(row.tap_count ?? 0),
+      previewFrameId,
+      previewImagePath: previewFrameId
+        ? `/sessions/${encodeURIComponent(id)}/frames/${encodeURIComponent(previewFrameId)}/image`
+        : null,
       sumLatencyMs: Number(row.sum_latency_ms ?? 0),
       sumHungLatencyMs: Number(row.sum_hung_latency_ms ?? 0),
       latencySampleCount: Number(row.latency_sample_count ?? 0),
@@ -375,6 +397,21 @@ export async function getFrameImage(
   const mime = (row.mime as string) || "image/jpeg";
   if (row.inline_bytes) {
     return { mime, bytes: Buffer.from(row.inline_bytes as Buffer) };
+  }
+  const storagePath = (row.storage_path as string | null)?.trim();
+  if (storagePath) {
+    const { readFile } = await import("node:fs/promises");
+    const { join, isAbsolute } = await import("node:path");
+    const root =
+      process.env.FRAME_STORAGE_DIR?.trim() ||
+      join(process.env.TMPDIR || "/tmp", "app-observer-frames");
+    const abs = isAbsolute(storagePath) ? storagePath : join(root, storagePath);
+    try {
+      const bytes = await readFile(abs);
+      if (bytes.length) return { mime, bytes };
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -564,6 +601,9 @@ export async function getSessionDetail(
       avgLatencyMs,
       hungCount,
       frameCount: frames.length,
+      tapCount: gestureCounts.get("tap") ?? 0,
+      previewFrameId: frames.length ? frames[frames.length - 1].id : null,
+      previewImagePath: frames.length ? frames[frames.length - 1].imagePath : null,
       sumLatencyMs,
       sumHungLatencyMs,
       latencySampleCount: latency.length,
