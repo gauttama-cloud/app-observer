@@ -245,19 +245,29 @@ export function SessionDetail({ id, base }: Props) {
       </section>
 
       <section class="panel">
-        <h2>Экран и видео прогона</h2>
+        <h2>Живой экран и видео прогона</h2>
+        <p class="hint">
+          Кадр синхронизирован с жестом, задержкой и маркером зависания. «Пропуск паузы» прыгает к
+          следующему жесту через пустые промежутки (≥ {Math.round(alertPolicy.idleGapMs / 1000)} с).
+        </p>
         <RunPlayer
           frames={frames}
           cues={screenCues}
-          markers={timeline.map((t) => ({
-            timestampMs: t.timestampMs,
-            hung: t.hung,
-            latencyMs: t.latencyMs,
-          }))}
+          markers={timeline
+            .filter((t) => t.gesture !== "other" || t.hung || t.type === "latency" || t.type === "ui_latency")
+            .map((t) => ({
+              timestampMs: t.timestampMs,
+              hung: t.hung,
+              latencyMs: t.latencyMs,
+              label: t.gestureLabel || t.type,
+              kind: t.hung ? ("hung" as const) : t.gesture !== "other" ? ("gesture" as const) : ("other" as const),
+            }))}
           mode={live.mode}
           note={live.note}
           apiBase={apiBase}
           token={token()}
+          idleGapMs={alertPolicy.idleGapMs}
+          cursorMs={cursorMs}
           onTimeChange={setCursorMs}
         />
       </section>

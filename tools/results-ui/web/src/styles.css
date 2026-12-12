@@ -184,6 +184,51 @@ button,
   transition: border-color 0.15s ease;
 }
 
+.session-card--media {
+  grid-template-columns: 72px 1fr;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.session-card__preview {
+  width: 72px;
+  height: 128px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0a0f18;
+}
+
+.session-card__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.session-card__preview-empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 6px;
+  font-size: 0.72rem;
+  color: #9aabc4;
+}
+
+.session-card__body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.session-card__watch {
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+
 .session-card:active,
 .session-card:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
@@ -473,6 +518,113 @@ button,
   border: 2px solid #fff;
   background: color-mix(in srgb, var(--bad) 70%, transparent);
   pointer-events: none;
+}
+
+.phone-bezel--hung {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 65%, transparent);
+}
+
+.phone-overlay {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #0b1220 78%, transparent);
+  color: #e8eef8;
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-align: center;
+  pointer-events: none;
+}
+
+.phone-overlay.bad {
+  background: color-mix(in srgb, var(--bad) 82%, #0b1220);
+}
+
+.timing-scale {
+  display: grid;
+  gap: 8px;
+}
+
+.timing-scale__bar {
+  position: relative;
+  height: 28px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 60%, var(--bg-elev));
+}
+
+.timing-scale__tick {
+  position: absolute;
+  top: 4px;
+  width: 3px;
+  height: 20px;
+  margin-left: -1.5px;
+  border: 0;
+  padding: 0;
+  border-radius: 2px;
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.timing-scale__tick.shot {
+  background: color-mix(in srgb, var(--accent) 70%, var(--muted));
+  height: 12px;
+  top: 8px;
+  pointer-events: none;
+}
+
+.timing-scale__tick.tap {
+  background: var(--tap);
+  width: 4px;
+}
+
+.timing-scale__tick.hung {
+  background: var(--bad);
+  width: 6px;
+}
+
+.timing-scale__playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.timing-scale__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.timing-scale__legend i.lg {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.timing-scale__legend i.shot {
+  background: var(--accent);
+}
+.timing-scale__legend i.tap {
+  background: var(--tap);
+}
+.timing-scale__legend i.hung {
+  background: var(--bad);
+}
+
+.timing-table tbody tr {
+  cursor: pointer;
 }
 
 .phone-note,
