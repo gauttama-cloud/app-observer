@@ -12,6 +12,7 @@ import {
   statusTone,
   token,
 } from "../lib/api";
+import { SKIP_PAUSE_GAP_MS } from "../lib/playerNav";
 
 type Detail = {
   session: {
@@ -248,7 +249,7 @@ export function SessionDetail({ id, base }: Props) {
         <h2>Живой экран и видео прогона</h2>
         <p class="hint">
           Кадр синхронизирован с жестом, задержкой и маркером зависания. «Пропуск паузы» прыгает к
-          следующему жесту через пустые промежутки (≥ {Math.round(alertPolicy.idleGapMs / 1000)} с).
+          следующему жесту через пустые промежутки (≥ {Math.round(SKIP_PAUSE_GAP_MS / 1000)} с).
         </p>
         <RunPlayer
           frames={frames}
@@ -266,7 +267,7 @@ export function SessionDetail({ id, base }: Props) {
           note={live.note}
           apiBase={apiBase}
           token={token()}
-          idleGapMs={alertPolicy.idleGapMs}
+          idleGapMs={SKIP_PAUSE_GAP_MS}
           cursorMs={cursorMs}
           onTimeChange={setCursorMs}
         />
