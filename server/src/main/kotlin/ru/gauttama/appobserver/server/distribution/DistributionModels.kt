@@ -32,11 +32,15 @@ data class EmployeeDto(
     val createdAtMs: Long,
     val lastInviteSentAtMs: Long? = null,
     val active: Boolean,
+    /** Замаскированный chat id мессенджера (если привязан). */
+    val messengerChatIdMasked: String? = null,
 )
 
 @Serializable
 data class CreateEmployeeRequest(
     val email: String,
+    /** Опциональный chat id (Telegram user/chat id). */
+    val messengerChatId: String? = null,
 )
 
 @Serializable
@@ -47,11 +51,19 @@ data class CreateEmployeeResponse(
 )
 
 @Serializable
+data class SetMessengerChatRequest(
+    val chatId: String,
+)
+
+@Serializable
 data class InviteSendResult(
     val employeeId: String,
     val emailMasked: String,
     val sent: Boolean,
     val reason: String? = null,
+    val channel: String? = null,
+    val messengerChatIdMasked: String? = null,
+    val apkAttached: Boolean = false,
 )
 
 @Serializable
@@ -62,6 +74,20 @@ data class InviteBatchRequest(
 @Serializable
 data class InviteBatchResponse(
     val results: List<InviteSendResult>,
+)
+
+@Serializable
+data class MessengerInviteRequest(
+    /** Переопределить chat id на одну отправку (не сохраняется). */
+    val chatId: String? = null,
+    /** Приложить latest APK как документ (если провайдер и размер позволяют). */
+    val attachApk: Boolean = false,
+)
+
+@Serializable
+data class MessengerBatchRequest(
+    val employeeIds: List<String>? = null,
+    val attachApk: Boolean = false,
 )
 
 @Serializable
@@ -94,4 +120,5 @@ data class EmployeeRecord(
     val createdAtMs: Long,
     val lastInviteSentAtMs: Long?,
     val active: Boolean,
+    val messengerChatId: String? = null,
 )

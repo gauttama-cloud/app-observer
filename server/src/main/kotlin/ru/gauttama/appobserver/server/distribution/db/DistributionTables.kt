@@ -34,11 +34,14 @@ object EmployeesTable : Table("employees") {
     val createdAtMs = long("created_at_ms")
     val lastInviteSentAtMs = long("last_invite_sent_at_ms").nullable()
     val active = bool("active").default(true)
+    /** Chat id мессенджера (Telegram и т.п.). В логах — маска. */
+    val messengerChatId = varchar("messenger_chat_id", 128).nullable()
 
     override val primaryKey = PrimaryKey(id)
 
     init {
         uniqueIndex(email)
         uniqueIndex(inviteToken)
+        index(false, messengerChatId)
     }
 }

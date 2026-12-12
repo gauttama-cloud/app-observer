@@ -3,6 +3,12 @@ package ru.gauttama.appobserver.server.distribution
 import org.slf4j.LoggerFactory
 import ru.gauttama.appobserver.server.distribution.mail.MailMessage
 import ru.gauttama.appobserver.server.distribution.mail.MailSender
+import ru.gauttama.appobserver.server.distribution.messenger.ChatIdMasker
+import ru.gauttama.appobserver.server.distribution.messenger.MessengerDocument
+import ru.gauttama.appobserver.server.distribution.messenger.MessengerMessage
+import ru.gauttama.appobserver.server.distribution.messenger.MessengerSender
+import ru.gauttama.appobserver.server.distribution.messenger.DisabledMessengerSender
+import ru.gauttama.appobserver.server.distribution.messenger.TelegramMessengerSender
 import ru.gauttama.appobserver.server.distribution.qr.QrSvg
 import ru.gauttama.appobserver.server.distribution.storage.ApkStorage
 import java.io.InputStream
@@ -17,6 +23,7 @@ class DistributionService(
     private val storage: ApkStorage,
     private val mailSender: MailSender,
     private val publicBaseUrl: String,
+    private val messengerSender: MessengerSender = DisabledMessengerSender(),
 ) {
     private val log = LoggerFactory.getLogger(DistributionService::class.java)
 
@@ -79,9 +86,13 @@ class DistributionService(
         )
     }
 
-    fun addEmployee(email: String): CreateEmployeeResponse {
-        val record = employees.insert(email)
-        log.info("Employee registered {}", EmailMasker.mask(record.email))
+    fun addEmployee(email: String, messengerChatId: String? = null): CreateEmployeeResponse {
+        val record = employees.insert(email, messengerChatId = messengerChatId)
+        log.info(
+            "Employee registered {} messenger={}",
+            EmailMasker.mask(record.email),
+            ChatIdMasker.mask(record.messengerChatId),
+        )
         return CreateEmployeeResponse(
             employee = record.toDto(),
             inviteUrl = inviteUrl(record.inviteToken),
@@ -96,6 +107,16 @@ class DistributionService(
         return ok
     }
 
+    fun setMessengerChatId(employeeId: String, chatId: String): EmployeeDto? {
+        val updated = employees.setMessengerChatId(employeeId, chatId) ?: return null
+        log.info(
+            "Employee messenger chat set id={} chat={}",
+            employeeId,
+            ChatIdMasker.mask(updated.messengerChatId),
+        )
+        return updated.toDto()
+    }
+
     fun findActiveByInviteToken(token: String): EmployeeRecord? = employees.findByToken(token)
 
     fun sendInvite(employeeId: String): InviteSendResult {
@@ -105,6 +126,7 @@ class DistributionService(
                 emailMasked = "***",
                 sent = false,
                 reason = "not_found",
+                channel = "email",
             )
         if (!emp.active) {
             return InviteSendResult(
@@ -112,6 +134,7 @@ class DistributionService(
                 emailMasked = EmailMasker.mask(emp.email),
                 sent = false,
                 reason = "inactive",
+                channel = "email",
             )
         }
         if (!mailSender.configured) {
@@ -121,6 +144,7 @@ class DistributionService(
                 emailMasked = EmailMasker.mask(emp.email),
                 sent = false,
                 reason = "smtp_not_configured",
+                channel = "email",
             )
         }
         val url = inviteUrl(emp.inviteToken)
@@ -136,6 +160,7 @@ class DistributionService(
             employeeId = emp.id,
             emailMasked = EmailMasker.mask(emp.email),
             sent = true,
+            channel = "email",
         )
     }
 
@@ -146,6 +171,102 @@ class DistributionService(
             employeeIds.mapNotNull { employees.findById(it) }
         }
         return InviteBatchResponse(results = targets.map { sendInvite(it.id) })
+    }
+
+    fun sendMessengerInvite(
+        employeeId: String,
+        chatIdOverride: String? = null,
+        attachApk: Boolean = false,
+    ): InviteSendResult {
+        val emp = employees.findById(employeeId)
+            ?: return InviteSendResult(
+                employeeId = employeeId,
+                emailMasked = "***",
+                sent = false,
+                reason = "not_found",
+                channel = messengerSender.provider,
+            )
+        val emailMasked = EmailMasker.mask(emp.email)
+        if (!emp.active) {
+            return InviteSendResult(
+                employeeId = emp.id,
+                emailMasked = emailMasked,
+                sent = false,
+                reason = "inactive",
+                channel = messengerSender.provider,
+            )
+        }
+        if (!messengerSender.enabled) {
+            log.warn("Messenger distribution disabled; invite not sent to {}", emailMasked)
+            return InviteSendResult(
+                employeeId = emp.id,
+                emailMasked = emailMasked,
+                sent = false,
+                reason = "messenger_disabled",
+                channel = messengerSender.provider,
+            )
+        }
+        if (!messengerSender.configured) {
+            log.warn("Messenger not configured; invite not sent to {}", emailMasked)
+            return InviteSendResult(
+                employeeId = emp.id,
+                emailMasked = emailMasked,
+                sent = false,
+                reason = "messenger_not_configured",
+                channel = messengerSender.provider,
+            )
+        }
+        val chatId = chatIdOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: emp.messengerChatId?.trim()?.takeIf { it.isNotEmpty() }
+        if (chatId.isNullOrBlank()) {
+            return InviteSendResult(
+                employeeId = emp.id,
+                emailMasked = emailMasked,
+                sent = false,
+                reason = "messenger_chat_missing",
+                channel = messengerSender.provider,
+            )
+        }
+
+        val url = inviteUrl(emp.inviteToken)
+        val text = buildMessengerInviteBody(url)
+        var apkAttached = false
+        val document = if (attachApk) {
+            buildApkDocumentOrNull()?.also { apkAttached = true }
+        } else {
+            null
+        }
+
+        messengerSender.send(
+            MessengerMessage(
+                chatId = chatId,
+                text = text,
+                document = document,
+            ),
+        )
+        employees.markInviteSent(emp.id)
+        return InviteSendResult(
+            employeeId = emp.id,
+            emailMasked = emailMasked,
+            sent = true,
+            channel = messengerSender.provider,
+            messengerChatIdMasked = ChatIdMasker.mask(chatId),
+            apkAttached = apkAttached,
+        )
+    }
+
+    fun sendMessengerInvites(
+        employeeIds: List<String>?,
+        attachApk: Boolean = false,
+    ): InviteBatchResponse {
+        val targets = if (employeeIds.isNullOrEmpty()) {
+            employees.list(activeOnly = true)
+        } else {
+            employeeIds.mapNotNull { employees.findById(it) }
+        }
+        return InviteBatchResponse(
+            results = targets.map { sendMessengerInvite(it.id, attachApk = attachApk) },
+        )
     }
 
     fun inviteUrl(token: String): String {
@@ -203,6 +324,39 @@ class DistributionService(
         Если письмо пришло по ошибке — проигнорируйте его.
         """.trimIndent()
 
+    private fun buildMessengerInviteBody(url: String): String {
+        val docs = publicBaseUrl.trimEnd('/').let { base ->
+            if (base.isBlank()) "/docs/apk-install" else "$base/docs/apk-install"
+        }
+        return """
+            Установка App Observer (служебное приложение наблюдения).
+
+            Ссылка: $url
+
+            Перед установкой разрешите неизвестные источники. Инструкция: $docs
+        """.trimIndent()
+    }
+
+    private fun buildApkDocumentOrNull(): MessengerDocument? {
+        val latest = versions.findLatest() ?: return null
+        if (latest.sizeBytes > TelegramMessengerSender.MAX_DOCUMENT_BYTES) {
+            log.warn(
+                "Latest APK {} bytes exceeds messenger document limit; sending link only",
+                latest.sizeBytes,
+            )
+            return null
+        }
+        val bytes = storage.open(latest.storageKey).use { it.readBytes() }
+        if (bytes.size > TelegramMessengerSender.MAX_DOCUMENT_BYTES) {
+            log.warn("APK bytes exceed messenger limit after read; sending link only")
+            return null
+        }
+        return MessengerDocument(
+            fileName = latest.fileName,
+            bytes = bytes,
+        )
+    }
+
     private fun ApkVersionRecord.toDto() = ApkVersionDto(
         id = id,
         versionCode = versionCode,
@@ -222,6 +376,7 @@ class DistributionService(
         createdAtMs = createdAtMs,
         lastInviteSentAtMs = lastInviteSentAtMs,
         active = active,
+        messengerChatIdMasked = messengerChatId?.let { ChatIdMasker.mask(it) },
     )
 
     companion object {
