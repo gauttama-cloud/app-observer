@@ -34,8 +34,14 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 - `GET /analysis/report?package=&from=&to=` — отчёт по пакету за период
 - `GET|POST /admin/ai-analysis` — глобальный тумблер (`{"enabled":true|false}`)
 - `GET /admin/ai-budget` — дневной бюджет токенов
+- `GET /updates/check?versionCode=` — есть ли более новый APK
+- `GET /d/{token}` / `GET /d/{token}/apk` — страница загрузки + файл по инвайту
+- `GET /apk/latest` — последний APK
+- `/admin/distribution/versions|employees|invites` — публикация APK, сотрудники, SMTP-инвайты
 
 Админ-эндпоинты: заголовок `X-Admin-Token` = `ADMIN_TOKEN` (если env задан).
+
+Раздача APK (пакет `distribution/`): таблицы `apk_versions`, `employees`; SMTP/`PUBLIC_BASE_URL`/`APK_STORAGE_DIR` только из env (см. `.env.example`). В тестах — `RecordingMailSender`.
 
 Ingest (`/sessions`, `/config`, `/analysis`): обязательный `X-Device-Token`, совпадающий с
 `DEVICE_SHARED_KEY` или списком `DEVICE_ALLOWED_TOKENS`. Без ключей в env в проде — все запросы 401.

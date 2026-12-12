@@ -28,6 +28,16 @@ import ru.gauttama.appobserver.server.ai.MockLlmProvider
 import ru.gauttama.appobserver.server.ai.SafeLlmGateway
 import ru.gauttama.appobserver.server.ai.TokenBudget
 import ru.gauttama.appobserver.server.db.DatabaseFactory
+import ru.gauttama.appobserver.server.distribution.DistributionService
+import ru.gauttama.appobserver.server.distribution.DistributionServiceKey
+import ru.gauttama.appobserver.server.distribution.distributionAdminRoutes
+import ru.gauttama.appobserver.server.distribution.distributionPublicRoutes
+import ru.gauttama.appobserver.server.distribution.mail.MailSender
+import ru.gauttama.appobserver.server.distribution.mail.NoopMailSender
+import ru.gauttama.appobserver.server.distribution.mail.RecordingMailSender
+import ru.gauttama.appobserver.server.distribution.mail.SmtpMailSender
+import ru.gauttama.appobserver.server.distribution.storage.ApkStorage
+import ru.gauttama.appobserver.server.distribution.storage.FileApkStorage
 import ru.gauttama.appobserver.server.ingress.EventQueue
 import ru.gauttama.appobserver.server.ingress.PostgresEventQueue
 import ru.gauttama.appobserver.server.plugins.configureBodySizeLimit
@@ -67,6 +77,12 @@ fun Application.module(
     llmProvider: LlmProvider? = null,
     tokenBudget: TokenBudget = TokenBudget(),
     startAnalysisWorker: Boolean = !testing,
+    apkStorage: ApkStorage = FileApkStorage.fromEnv(testing = testing),
+    mailSender: MailSender = if (testing) RecordingMailSender() else SmtpMailSender.fromEnv(),
+    publicBaseUrl: String = DistributionService.publicBaseUrlFromEnv().ifBlank {
+        if (testing) "http://localhost:8080" else ""
+    },
+    distributionService: DistributionService? = null,
 ) {
     install(CallLogging) {
         level = Level.INFO
@@ -124,12 +140,19 @@ fun Application.module(
     )
     val analysisService = AnalysisService(gateway = gateway, toggle = aiToggle)
 
+    val distribution = distributionService ?: DistributionService(
+        storage = apkStorage,
+        mailSender = mailSender,
+        publicBaseUrl = publicBaseUrl,
+    )
+
     attributes.put(EventQueueKey, eventQueue)
     attributes.put(RateLimiterKey, rateLimiter)
     attributes.put(DeviceAuthKey, deviceAuth)
     attributes.put(AiToggleKey, aiToggle)
     attributes.put(AnalysisServiceKey, analysisService)
     attributes.put(TokenBudgetKey, budget)
+    attributes.put(DistributionServiceKey, distribution)
 
     if (!testing) {
         val shared = System.getenv("DEVICE_SHARED_KEY").orEmpty().isNotBlank()
@@ -138,6 +161,9 @@ fun Application.module(
             environment.log.error(
                 "DEVICE_SHARED_KEY / DEVICE_ALLOWED_TOKENS не заданы — все ingest-запросы будут отклонены (401)",
             )
+        }
+        if (mailSender is NoopMailSender) {
+            environment.log.warn("SMTP не настроен (SMTP_HOST/SMTP_FROM) — рассылка инвайтов недоступна")
         }
     }
 
@@ -157,5 +183,7 @@ fun Application.module(
         sessionRoutes()
         analysisRoutes()
         adminRoutes()
+        distributionPublicRoutes()
+        distributionAdminRoutes()
     }
 }

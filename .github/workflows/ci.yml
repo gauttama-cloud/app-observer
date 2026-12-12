@@ -95,6 +95,85 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Подписанный release APK. Секреты только в GitHub Secrets; если их нет — job пропускается.
+  android-release:
+    name: Android signed release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        id: signing
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && \
+             [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && \
+             [ -n "${ANDROID_KEY_ALIAS}" ] && \
+             [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets missing — skipping signed release build."
+          fi
+        working-directory: .
+
+      - name: Set up JDK 17
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        if: steps.signing.outputs.available == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Setup Gradle
+        if: steps.signing.outputs.available == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode keystore
+        if: steps.signing.outputs.available == 'true'
+        run: |
+          umask 077
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/app-observer-release.jks
+          echo "ANDROID_KEYSTORE_PATH=/tmp/app-observer-release.jks" >> "$GITHUB_ENV"
+
+      - name: Assemble signed release
+        if: steps.signing.outputs.available == 'true'
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if ./gradlew :app:assembleRelease --stacktrace; then
+              exit 0
+            fi
+            echo "Gradle failed (attempt ${i}/5), sleeping $((i * 20))s…"
+            sleep $((i * 20))
+          done
+          exit 1
+
+      - name: Upload release APK artifact
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Shred keystore
+        if: always() && steps.signing.outputs.available == 'true'
+        run: rm -f /tmp/app-observer-release.jks
+        working-directory: .
+
   server:
     name: Server build
     runs-on: ubuntu-latest

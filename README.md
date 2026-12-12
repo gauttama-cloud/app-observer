@@ -43,8 +43,10 @@ DATABASE_URL=postgresql://results_ro:results_ro_local@127.0.0.1:5432/app_observe
 
 - [Архитектура](docs/architecture.md) — согласие, allowlist, throttle, выгрузка, EventQueue
 - [Тест на телефоне](docs/testing-on-device.md) — установка debug APK, Accessibility, экспорт сессии
+- [Установка из неизвестных источников](docs/apk-install.md) — персональная ссылка / QR, Realme UI 5
 - [Свой сервер на VPS](docs/server-deploy.md) — Docker + Caddy TLS, `.env`, curl, бэкап (Beget / `<IP/домен VPS>`)
 
 ## CI
 
-GitHub Actions: assembleDebug + тесты + pre-release `v0.1.0-debug.N` с `app-observer-debug.apk`.
+GitHub Actions: assembleDebug + тесты + pre-release `v0.1.0-debug.N` с `app-observer-debug.apk`.  
+Подписанный `assembleRelease` — отдельный job; без GitHub Secrets keystore job **пропускается**.

@@ -2,7 +2,6 @@ package ru.gauttama.appobserver.server.routes
 
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
-import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -13,8 +12,6 @@ import ru.gauttama.appobserver.server.AiToggleKey
 import ru.gauttama.appobserver.server.TokenBudgetKey
 import ru.gauttama.appobserver.server.models.AiToggleRequest
 import ru.gauttama.appobserver.server.models.AiToggleStatusDto
-
-private const val HEADER_ADMIN = "X-Admin-Token"
 
 fun Route.adminRoutes() {
     route("/admin") {
@@ -40,18 +37,6 @@ fun Route.adminRoutes() {
             val budget = call.application.attributes[TokenBudgetKey]
             call.respond(budget.snapshot())
         }
-    }
-}
-
-private fun io.ktor.server.application.ApplicationCall.requireAdmin() {
-    val expected = System.getenv("ADMIN_TOKEN").orEmpty()
-    if (expected.isBlank()) {
-        // В dev без ADMIN_TOKEN разрешаем локально; в проде задайте токен.
-        return
-    }
-    val provided = request.header(HEADER_ADMIN).orEmpty()
-    if (provided != expected) {
-        throw ForbiddenException("Недостаточно прав (X-Admin-Token)")
     }
 }
 

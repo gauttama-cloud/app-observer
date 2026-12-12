@@ -7,6 +7,8 @@ import io.ktor.server.config.HoconApplicationConfig
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
+import ru.gauttama.appobserver.server.distribution.db.ApkVersionsTable
+import ru.gauttama.appobserver.server.distribution.db.EmployeesTable
 
 object DatabaseFactory {
     fun init(testing: Boolean = false) {
@@ -44,6 +46,9 @@ object DatabaseFactory {
                 EventsTable,
                 IdempotencyTable,
                 AnalysisResultsTable,
+                // AO-3: только новые таблицы раздачи APK
+                ApkVersionsTable,
+                EmployeesTable,
             )
             // session_frames — отдельный канал; на прод не поднимаем без явного флага.
             // SQL: resources/db/optional/session_frames.sql (ручное применение).
