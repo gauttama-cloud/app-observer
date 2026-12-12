@@ -46,6 +46,7 @@ object DatabaseFactory {
                 EventsTable,
                 IdempotencyTable,
                 AnalysisResultsTable,
+                TestRunsTable,
                 // AO-3: только новые таблицы раздачи APK
                 ApkVersionsTable,
                 EmployeesTable,

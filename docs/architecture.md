@@ -38,11 +38,14 @@ android/
   collector-voice/             # opt-in stub
   collector-screen/            # opt-in stub
   operator-bot/                # робот-эмулятор (тапы/навигация); НЕ зависимость :app
-server/                        # + GET /config (suggested packages)
+  universal-tester/            # AO-15: сценарии, assertions, отчёт прогона; НЕ зависимость :app
+server/                        # + GET /config (suggested packages); POST /test-runs
 docs/
 ```
 
-**OperatorBot** (`:operator-bot`) — отдельный модуль для стендовых сценариев MSK Field. App Observer остаётся строго read-only; управляющий код только в OperatorBot. Бот **не** оформляет заказы/оплаты (safety-gate). Протокол корреляции: [operator-bot-correlation.md](operator-bot-correlation.md).
+**OperatorBot** (`:operator-bot`) — отдельный модуль эмуляции пользователя. App Observer остаётся строго read-only; управляющий код только в OperatorBot. Бот **не** оформляет заказы/оплаты (safety-gate). Протокол корреляции: [operator-bot-correlation.md](operator-bot-correlation.md).
+
+**Universal tester** (`:universal-tester`) — каркас тестировщика любого приложения из allowlist: описание сценария → (действия только через OperatorBot) → проверки журнала Observer → выгрузка отчёта. Документ: [universal-tester.md](universal-tester.md).
 
 ### Allowlist целевых приложений
 

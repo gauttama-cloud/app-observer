@@ -48,6 +48,7 @@ import ru.gauttama.appobserver.server.routes.analysisRoutes
 import ru.gauttama.appobserver.server.routes.configRoutes
 import ru.gauttama.appobserver.server.routes.healthRoutes
 import ru.gauttama.appobserver.server.routes.sessionRoutes
+import ru.gauttama.appobserver.server.routes.testRunRoutes
 import ru.gauttama.appobserver.server.security.DeviceAuth
 import ru.gauttama.appobserver.server.security.RateLimiter
 import ru.gauttama.appobserver.server.security.UnauthorizedException
@@ -181,6 +182,7 @@ fun Application.module(
         healthRoutes()
         configRoutes()
         sessionRoutes()
+        testRunRoutes()
         analysisRoutes()
         adminRoutes()
         distributionPublicRoutes()

@@ -25,4 +25,6 @@ include(
     ":collector-screen",
     // Отдельный робот; НЕ зависимость :app (Observer остаётся read-only).
     ":operator-bot",
+    // Каркас универсального тестировщика (сценарии/assertions/отчёт); НЕ зависимость :app.
+    ":universal-tester",
 )

@@ -42,3 +42,30 @@ object EventsTable : Table("events") {
         index(false, elapsedRealtimeNanos)
     }
 }
+
+/** Итоги прогонов универсального тестировщика (AO-15). */
+object TestRunsTable : Table("test_runs") {
+    val id = varchar("id", 64)
+    val scenarioId = varchar("scenario_id", 128)
+    val scenarioName = varchar("scenario_name", 255)
+    val targetPackage = varchar("target_package", 255)
+    val observerSessionId = varchar("observer_session_id", 64).nullable()
+    val startedAtMs = long("started_at_ms")
+    val endedAtMs = long("ended_at_ms")
+    val status = varchar("status", 32)
+    val observerEventCount = integer("observer_event_count").default(0)
+    val payloadsMasked = bool("payloads_masked").default(true)
+    val deviceHint = varchar("device_hint", 64).nullable()
+    val stopReason = text("stop_reason").nullable()
+    /** Полный JSON отчёта (уже без сырых ПДн). */
+    val reportJson = text("report_json")
+    val receivedAtMs = long("received_at_ms")
+
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        index(false, scenarioId)
+        index(false, startedAtMs)
+        index(false, observerSessionId)
+    }
+}
