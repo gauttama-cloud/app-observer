@@ -58,7 +58,20 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Раздача APK (email /d/{token}, /apk/latest) — секреты только в .env на VPS
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Путь внутри контейнера; том apk_data всегда на /data/apk
+      APK_STORAGE_DIR: /data/apk
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx256m -Xms64m}
+    volumes:
+      # Persistent APK storage for /apk/latest and invite downloads
+      - apk_data:/data/apk
     expose:
       - "8080"
     healthcheck:
@@ -137,6 +150,7 @@ volumes:
   caddy_data:
   caddy_config:
   grafana_data:
+  apk_data:
 
 networks:
   internal:
