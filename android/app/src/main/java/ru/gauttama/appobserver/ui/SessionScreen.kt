@@ -54,6 +54,7 @@ import ru.gauttama.appobserver.core.model.ServerSettingsLogic
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.session.SessionRecordingService
+import ru.gauttama.appobserver.ui.theme.ObserverSemanticColors
 
 /**
  * Главный экран: список установленных приложений — основной контент.
@@ -110,9 +111,9 @@ fun SessionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp, bottom = 4.dp)
-                        .background(MaterialTheme.colorScheme.error, RoundedCornerShape(6.dp))
+                        .background(ObserverSemanticColors.WarningBanner, RoundedCornerShape(6.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onError,
+                    color = ObserverSemanticColors.OnWarningBanner,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                 )
