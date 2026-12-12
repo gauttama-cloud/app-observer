@@ -5,13 +5,6 @@ import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -43,9 +36,8 @@ import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
 import ru.gauttama.appobserver.session.SessionRecordingService
-import ru.gauttama.appobserver.upload.SessionUploadWorker
+import ru.gauttama.appobserver.upload.SessionUploadScheduler
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 data class SessionUiState(
@@ -135,6 +127,7 @@ class SessionViewModel @Inject constructor(
     private val uploadConstraints: UploadConstraints,
     private val remoteConfigClient: RemoteConfigClient,
     private val sessionExporter: SessionExporter,
+    private val uploadScheduler: SessionUploadScheduler,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -469,7 +462,7 @@ class SessionViewModel @Inject constructor(
         eventsJob = null
         val upload = settingsStore.uploadConstraints(uploadConstraints)
         val uploadHint = if (upload.isServerConfigured) {
-            "Выгрузка по сети поставлена в очередь."
+            "Финальная выгрузка поставлена в очередь."
         } else {
             "Сервер/ключ не заданы — события в буфере. Экспорт сессии."
         }
@@ -480,7 +473,7 @@ class SessionViewModel @Inject constructor(
             )
         }
         if (sessionId != null) {
-            enqueueUpload(sessionId)
+            uploadScheduler.enqueue(sessionId, SessionUploadScheduler.REASON_FINAL)
         }
     }
 
@@ -564,45 +557,6 @@ class SessionViewModel @Inject constructor(
                 },
             )
         }
-    }
-
-    private fun enqueueUpload(sessionId: String) {
-        val upload = settingsStore.uploadConstraints(uploadConstraints)
-        if (!upload.isServerConfigured) {
-            Log.i(TAG, "Сервер/ключ не настроены — сетевая выгрузка не ставится, буфер сохранён")
-            return
-        }
-        val networkType = if (upload.requireWifiOnly) {
-            NetworkType.UNMETERED
-        } else {
-            NetworkType.CONNECTED
-        }
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(networkType)
-            .setRequiresCharging(upload.requireCharging)
-            .build()
-
-        val request = OneTimeWorkRequestBuilder<SessionUploadWorker>()
-            .setInputData(
-                workDataOf(
-                    SessionUploadWorker.KEY_SESSION_ID to sessionId,
-                    SessionUploadWorker.KEY_DEVICE_TOKEN to upload.deviceApiKey,
-                    SessionUploadWorker.KEY_GZIP to upload.gzip,
-                ),
-            )
-            .setConstraints(constraints)
-            .setBackoffCriteria(
-                BackoffPolicy.EXPONENTIAL,
-                upload.initialBackoffSeconds,
-                TimeUnit.SECONDS,
-            )
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "upload-$sessionId",
-            ExistingWorkPolicy.KEEP,
-            request,
-        )
     }
 
     companion object {

@@ -99,6 +99,10 @@ docs/
 | `wifiBatchSize` | `500` | Пачка на Wi‑Fi |
 | `mobileBatchSize` | `1000` | Пачка на мобильной (больше → реже запросы) |
 | `gzip` | `true` | На мобильной gzip принудительно |
+| `flushIntervalSeconds` | `10` | Периодический flush во время ACTIVE-сессии (`0` = выкл.) |
+| `flushEventThreshold` | `25` | Flush каждые K новых событий (`0` = выкл.) |
+
+Во время записи `SessionRecordingService` ставит инкрементальную выгрузку (таймер и/или порог событий) через WorkManager unique work `upload-$sessionId` с политикой `REPLACE`. Worker отправляет только `uploaded=0`, после успеха помечает id; Stop — финальный flush. Сервер идемпотентен по id события / `Idempotency-Key`.
 
 `MobileTrafficBudget` учитывает байты тел запросов за календарный день; при исчерпании лимита worker делает `retry` (дождётся Wi‑Fi / следующего дня).
 
@@ -118,11 +122,14 @@ AccessibilityEvent
 throttle ──► PiiMasker ──► Room
    ▲
 SessionRecordingService (тихий FGS)
-   │
-WorkManager (CONNECTED, gzip, mobile budget)
+   │  периодический flush (N сек / K событий) + Stop
+   ▼
+WorkManager unique upload-$sessionId (REPLACE, CONNECTED, gzip, mobile budget)
+   │  только uploaded=0 → mark uploaded
    ▼
 POST /sessions/{id}/events
 ```
+
 
 Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 

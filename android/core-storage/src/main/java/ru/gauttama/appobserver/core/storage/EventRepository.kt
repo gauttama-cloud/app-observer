@@ -49,6 +49,21 @@ class EventRepository(
     suspend fun listEventsLimited(sessionId: String, limit: Int): List<ObserverEvent> =
         listEvents(sessionId).take(limit)
 
+    /** Только ещё не выгруженные события (для инкрементального flush). */
+    suspend fun listUnuploadedEvents(sessionId: String, limit: Int): List<ObserverEvent> =
+        eventDao.listUnuploadedBySession(sessionId, limit).map { it.toDomain() }
+
+    suspend fun countUnuploadedEvents(sessionId: String): Int =
+        eventDao.countUnuploadedBySession(sessionId)
+
+    suspend fun markEventsUploaded(eventIds: List<String>) {
+        if (eventIds.isEmpty()) return
+        // Room IN (:ids) — чанками, чтобы не упираться в лимит SQLite.
+        eventIds.chunked(500).forEach { chunk ->
+            eventDao.markUploaded(chunk)
+        }
+    }
+
     suspend fun upsertSession(session: SessionInfo) {
         sessionDao.upsert(SessionEntity.fromDomain(session))
     }

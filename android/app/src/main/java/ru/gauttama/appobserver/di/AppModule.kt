@@ -50,6 +50,9 @@ object AppModule {
         requireCharging = false,
         gzip = true,
         dailyMobileBudgetMb = 50,
+        // Near-realtime: таймер в FGS + порог событий; Stop — финальный flush.
+        flushIntervalSeconds = 10,
+        flushEventThreshold = 25,
     )
 
     @Provides

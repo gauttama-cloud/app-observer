@@ -25,6 +25,8 @@ data class EventEntity(
     val elapsedRealtimeNanos: Long = 0L,
     val seq: Long = 0L,
     val operatorActionId: String? = null,
+    /** Успешно отправлено на сервер (инкрементальный flush без дублей). */
+    val uploaded: Boolean = false,
 ) {
     fun toDomain(): ObserverEvent = ObserverEvent(
         id = id,
@@ -39,7 +41,7 @@ data class EventEntity(
     )
 
     companion object {
-        fun fromDomain(event: ObserverEvent): EventEntity = EventEntity(
+        fun fromDomain(event: ObserverEvent, uploaded: Boolean = false): EventEntity = EventEntity(
             id = event.id,
             sessionId = event.sessionId,
             timestampMs = event.timestampMs,
@@ -49,6 +51,7 @@ data class EventEntity(
             elapsedRealtimeNanos = event.elapsedRealtimeNanos,
             seq = event.seq,
             operatorActionId = event.operatorActionId,
+            uploaded = uploaded,
         )
     }
 }
