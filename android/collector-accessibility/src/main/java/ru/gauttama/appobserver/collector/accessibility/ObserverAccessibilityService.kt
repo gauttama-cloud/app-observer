@@ -90,6 +90,8 @@ class ObserverAccessibilityService : AccessibilityService() {
             event.className?.toString()?.takeIf { it.isNotBlank() }?.let {
                 AccessibilitySessionBridge.lastScreenClass = it
             }
+            // Форс-кадр при смене окна (иначе near-duplicate глушит 0.5fps поток).
+            AccessibilitySessionBridge.hintWindowCapture()
         }
         maybePublishRedactBounds(event.eventType)
 
@@ -98,6 +100,7 @@ class ObserverAccessibilityService : AccessibilityService() {
         try {
             val tapAction = OperatorTap.actionKindForA11y(type)
             val tapEvent: ObserverEvent? = if (tapAction != null && packageName != null) {
+                AccessibilitySessionBridge.hintGestureCapture()
                 buildTapEvent(sessionId, event, source, packageName, tapAction, stamp)
             } else {
                 null
