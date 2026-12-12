@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatMs, formatTime } from "../lib/api";
 import {
+  formatSkippedSecondsRu,
   nextSkipTarget,
   prevSkipTarget,
   SKIP_PAUSE_GAP_MS,
@@ -65,6 +66,8 @@ export function RunPlayer({
 
   const [t, setT] = useState(minT);
   const [playing, setPlaying] = useState(false);
+  /** Подпись после «Пропуск паузы»: сколько секунд перемотали. */
+  const [lastSkipLabel, setLastSkipLabel] = useState<string | null>(null);
 
   useEffect(() => {
     setT(minT);
@@ -131,6 +134,7 @@ export function RunPlayer({
     const next = nextSkipTarget(t, navPoints, idleGapMs);
     if (next != null) {
       setPlaying(false);
+      setLastSkipLabel(formatSkippedSecondsRu(next - t));
       setT(next);
     }
   }
@@ -139,6 +143,7 @@ export function RunPlayer({
     const prev = prevSkipTarget(t, navPoints);
     if (prev != null) {
       setPlaying(false);
+      setLastSkipLabel(null);
       setT(prev);
     }
   }
@@ -237,7 +242,10 @@ export function RunPlayer({
             min={minT}
             max={Math.max(minT + 1, maxT)}
             value={t}
-            onInput={(e) => setT(Number((e.target as HTMLInputElement).value))}
+            onInput={(e) => {
+              setLastSkipLabel(null);
+              setT(Number((e.target as HTMLInputElement).value));
+            }}
           />
           <div class="scrubber__marks">
             {markers
@@ -253,7 +261,14 @@ export function RunPlayer({
           </div>
         </div>
         <div class="player__controls">
-          <button class="btn secondary" type="button" onClick={() => setPlaying((p) => !p)}>
+          <button
+            class="btn secondary"
+            type="button"
+            onClick={() => {
+              setLastSkipLabel(null);
+              setPlaying((p) => !p);
+            }}
+          >
             {playing ? "Пауза" : "Смотреть"}
           </button>
           <button class="btn secondary" type="button" onClick={skipPrev} title="К предыдущему жесту">
@@ -266,6 +281,7 @@ export function RunPlayer({
             title="Пропуск паузы / к следующему жесту"
           >
             Пропуск паузы →
+            {lastSkipLabel ? ` ${lastSkipLabel}` : ""}
           </button>
           <span class="meta">
             {formatTime(t)}

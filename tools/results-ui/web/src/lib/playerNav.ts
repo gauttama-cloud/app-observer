@@ -3,6 +3,20 @@
 /** Порог «Пропуск паузы»: короткие пустые промежутки ≥ этого значения тоже перематываются. */
 export const SKIP_PAUSE_GAP_MS = 2_000;
 
+/**
+ * Русское склонение для целых секунд: 1 секунда, 2–4 секунды, 5+ / 11–14 секунд.
+ */
+export function formatSkippedSecondsRu(durationMs: number): string {
+  const sec = Math.max(0, Math.round(durationMs / 1000));
+  const mod10 = sec % 10;
+  const mod100 = sec % 100;
+  let word: string;
+  if (mod10 === 1 && mod100 !== 11) word = "секунда";
+  else if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) word = "секунды";
+  else word = "секунд";
+  return `${sec} ${word}`;
+}
+
 export type NavPoint = {
   timestampMs: number;
   /** Жест / зависание — приоритетная цель skip. */
