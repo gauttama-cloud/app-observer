@@ -139,8 +139,10 @@ POST /sessions/{id}/events
 
 Опционально при старте UI: `GET /config` → merge suggested packages (без перезаписи локальных).
 
-Выгрузка включается только при **непустых** `serverBaseUrl` **и** `deviceApiKey` (BuildConfig / экран настроек).
-По умолчанию URL и ключ **пустые** → выгрузка **выкл**, события в Room;
+Выгрузка включается только при **непустых** `serverBaseUrl` **и** `deviceApiKey` из **BuildConfig**
+(URL — `serverBaseUrl` в `android/gradle.properties`, по умолчанию Beget `https://45-67-59-150.sslip.io`;
+ключ — env/`-P` `DEVICE_SHARED_KEY`, значение **не** в репозитории). На пользовательском экране
+полей URL/ключа нет (в debug есть advanced). Без ключа в сборке → выгрузка **выкл**, события в Room;
 для проверки — **«Экспорт сессии»** (Share JSON). Развёртывание своего VPS: `docs/server-deploy.md`
 (заказ Beget: Context `docs/beget-vps-instruction.md`).
 

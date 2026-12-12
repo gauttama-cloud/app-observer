@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,8 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import ru.gauttama.appobserver.BuildConfig
 import ru.gauttama.appobserver.apps.LaunchableApp
 import ru.gauttama.appobserver.core.model.DiagnosticsUiLogic
+import ru.gauttama.appobserver.core.model.ServerSettingsLogic
 import ru.gauttama.appobserver.core.model.SessionControlsLogic
 import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.session.SessionRecordingService
@@ -109,9 +110,9 @@ fun SessionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp, bottom = 4.dp)
-                        .background(Color(0xFFB71C1C), RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.error, RoundedCornerShape(6.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onError,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -164,7 +165,7 @@ fun SessionScreen(
                         "Отключить маскировку (отладка)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (state.maskingDisabledDebug) {
-                            Color(0xFFB71C1C)
+                            MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
@@ -263,50 +264,31 @@ fun SessionScreen(
                 )
             }
 
-            Text("Выгрузка на свой сервер", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                if (state.serverConfigured) {
-                    "Вкл · только на указанный адрес, любая сеть (бюджет mobile)."
-                } else {
-                    "Выкл, пока не заданы URL и ключ (как DEVICE_SHARED_KEY на VPS)."
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedTextField(
-                value = state.serverBaseUrl,
-                onValueChange = viewModel::onServerBaseUrlChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("URL сервера") },
-                placeholder = { Text("http://45.67.59.150") },
-            )
-            OutlinedTextField(
-                value = state.deviceApiKey,
-                onValueChange = viewModel::onDeviceApiKeyChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("Ключ устройства") },
-            )
-            OutlinedButton(
-                onClick = viewModel::saveServerSettings,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Сохранить сервер")
+            val setupFields = remember(BuildConfig.DEBUG) {
+                ServerSettingsLogic.setupFields(isDebuggable = BuildConfig.DEBUG)
             }
 
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::onSearchQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                singleLine = true,
-                label = { Text("Поиск приложений") },
+            Text(
+                "Какие приложения наблюдать",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp),
             )
+            Text(
+                "Отметьте нужные и нажмите «Сохранить». Остальные приложения не записываются.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            if (setupFields.showAppSearch) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    singleLine = true,
+                    label = { Text("Поиск приложения") },
+                )
+            }
 
             Text(
                 text = if (state.appsLoading) {
@@ -348,6 +330,78 @@ fun SessionScreen(
                     }
                 }
             }
+
+            if (setupFields.showSaveAllowlistButton) {
+                Button(
+                    onClick = viewModel::saveAllowlistSelection,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text("Сохранить")
+                }
+            }
+
+            if (setupFields.showAdvancedServerSection) {
+                DebugServerAdvancedSection(
+                    state = state,
+                    showUrl = setupFields.showServerUrlField,
+                    showKey = setupFields.showDeviceKeyField,
+                    onUrlChange = viewModel::onServerBaseUrlChange,
+                    onKeyChange = viewModel::onDeviceApiKeyChange,
+                    onSave = viewModel::saveServerSettings,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugServerAdvancedSection(
+    state: SessionUiState,
+    showUrl: Boolean,
+    showKey: Boolean,
+    onUrlChange: (String) -> Unit,
+    onKeyChange: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Продвинутые настройки (debug)", style = MaterialTheme.typography.titleSmall)
+        Text(
+            ServerSettingsLogic.uploadHint(state.serverConfigured),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (showUrl) {
+            OutlinedTextField(
+                value = state.serverBaseUrl,
+                onValueChange = onUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("URL сервера (debug)") },
+            )
+        }
+        if (showKey) {
+            OutlinedTextField(
+                value = state.deviceApiKey,
+                onValueChange = onKeyChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Ключ устройства (debug)") },
+            )
+        }
+        OutlinedButton(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+            Text("Сохранить сервер (debug)")
         }
     }
 }
@@ -370,7 +424,11 @@ private fun DiagnosticsPanel(state: SessionUiState) {
         Text(
             "маскировка: ${if (state.maskingDisabledDebug) "ВЫКЛ (debug, upload blocked)" else "вкл"}",
             style = MaterialTheme.typography.bodySmall,
-            color = if (state.maskingDisabledDebug) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+            color = if (state.maskingDisabledDebug) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             fontWeight = if (state.maskingDisabledDebug) FontWeight.Bold else FontWeight.Normal,
         )
         Text(

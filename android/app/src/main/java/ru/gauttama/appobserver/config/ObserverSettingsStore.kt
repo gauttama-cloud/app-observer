@@ -4,13 +4,16 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ru.gauttama.appobserver.BuildConfig
 import ru.gauttama.appobserver.core.model.LatencyConfig
+import ru.gauttama.appobserver.core.model.ServerSettingsLogic
 import ru.gauttama.appobserver.core.model.UploadConstraints
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Локальные настройки наблюдателя (не согласие).
- * Порог latency; URL/ключ выгрузки (перекрывают BuildConfig).
+ *
+ * URL и ключ выгрузки по умолчанию из BuildConfig (сборка / DEVICE_SHARED_KEY).
+ * Override в prefs — только для debug advanced; release UI их не пишет.
  */
 @Singleton
 class ObserverSettingsStore @Inject constructor(
@@ -33,26 +36,43 @@ class ObserverSettingsStore @Inject constructor(
         return LatencyConfig(thresholdMs = threshold, hangTimeoutMs = hang)
     }
 
-    /** Эффективный URL: настройка → BuildConfig → пусто. */
-    fun serverBaseUrl(): String {
-        val fromPrefs = prefs.getString(KEY_SERVER_BASE_URL, null)?.trim().orEmpty()
-        if (fromPrefs.isNotEmpty()) return fromPrefs.trimEnd('/')
-        return BuildConfig.SERVER_BASE_URL.trim().trimEnd('/')
-    }
+    /** Эффективный URL: debug prefs → BuildConfig. */
+    fun serverBaseUrl(): String =
+        ServerSettingsLogic.resolveServerBaseUrl(
+            storedOrEmpty = prefs.getString(KEY_SERVER_BASE_URL, null).orEmpty(),
+            buildConfigUrl = BuildConfig.SERVER_BASE_URL,
+        )
 
     fun setServerBaseUrl(url: String) {
-        prefs.edit().putString(KEY_SERVER_BASE_URL, url.trim().trimEnd('/')).apply()
+        prefs.edit()
+            .putString(KEY_SERVER_BASE_URL, ServerSettingsLogic.normalizeBaseUrl(url))
+            .apply()
     }
 
-    /** Эффективный ключ: настройка → BuildConfig → пусто. */
+    /**
+     * Эффективный ключ: debug prefs → BuildConfig.
+     * Пустой bake-in при первом чтении ничего не ломает (выгрузка выкл).
+     */
     fun deviceApiKey(): String {
-        val fromPrefs = prefs.getString(KEY_DEVICE_API_KEY, null)?.trim().orEmpty()
-        if (fromPrefs.isNotEmpty()) return fromPrefs
-        return BuildConfig.DEVICE_API_KEY.trim()
+        ensureDeviceApiKeyFromBuild()
+        return ServerSettingsLogic.resolveDeviceApiKey(
+            storedOrEmpty = prefs.getString(KEY_DEVICE_API_KEY, null).orEmpty(),
+            buildConfigKey = BuildConfig.DEVICE_API_KEY,
+        )
     }
 
     fun setDeviceApiKey(key: String) {
         prefs.edit().putString(KEY_DEVICE_API_KEY, key.trim()).apply()
+    }
+
+    /** Если локально ключа нет — подставить из BuildConfig (один раз). */
+    fun ensureDeviceApiKeyFromBuild(): Boolean {
+        val toPersist = ServerSettingsLogic.keyToPersistIfMissing(
+            storedOrEmpty = prefs.getString(KEY_DEVICE_API_KEY, null).orEmpty(),
+            buildConfigKey = BuildConfig.DEVICE_API_KEY,
+        ) ?: return false
+        prefs.edit().putString(KEY_DEVICE_API_KEY, toPersist).apply()
+        return true
     }
 
     fun uploadConstraints(

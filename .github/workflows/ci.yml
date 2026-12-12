@@ -38,8 +38,12 @@ jobs:
 
       - name: Assemble debug
         # Retry: Maven Central иногда отвечает 429 при параллельных push+PR runs.
+        # Фиктивный DEVICE_SHARED_KEY для CI; для Евы с реальной выгрузкой задайте secret DEVICE_SHARED_KEY.
+        env:
+          DEVICE_SHARED_KEY: ${{ secrets.DEVICE_SHARED_KEY }}
         run: |
           set -euo pipefail
+          export DEVICE_SHARED_KEY="${DEVICE_SHARED_KEY:-ci-test-device-key}"
           for i in 1 2 3 4 5; do
             if ./gradlew :app:assembleDebug :core-model:test :collector-accessibility:test :operator-bot:test :universal-tester:test --stacktrace; then
               exit 0
