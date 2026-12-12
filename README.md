@@ -7,13 +7,15 @@
 ## Структура
 
 ```
-android/           # клиент: app, core-model, core-storage, collector-*, operator-bot
+android/           # клиент: app, core-model, core-storage, collector-*, operator-bot, universal-tester
 server/            # Ktor + PostgreSQL, EventQueue/EventSink
 tools/results-ui/  # read-only веб-просмотр прогонов (Preact + Hono)
 docs/              # архитектура (RU)
 ```
 
-`operator-bot` — робот-эмулятор пользователя (навигация MSK Field). Не подключён к `:app`; Observer только наблюдает. Заказы/оплаты запрещены.
+`operator-bot` — робот-эмулятор пользователя. Не подключён к `:app`; Observer только наблюдает. Заказы/оплаты запрещены.
+
+`universal-tester` — каркас AO-15: сценарии прогона, assertions над событиями Observer, отчёт/`POST /test-runs`. Не зависимость `:app`. См. [docs/universal-tester.md](docs/universal-tester.md).
 
 ## Стек
 
@@ -26,7 +28,7 @@ docs/              # архитектура (RU)
 
 ```bash
 # Android
-cd android && ./gradlew :app:assembleDebug :core-model:test :operator-bot:test
+cd android && ./gradlew :app:assembleDebug :core-model:test :operator-bot:test :universal-tester:test
 
 # Server
 cd server

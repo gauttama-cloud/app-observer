@@ -44,6 +44,7 @@ object DatabaseFactory {
                 EventsTable,
                 IdempotencyTable,
                 AnalysisResultsTable,
+                TestRunsTable,
             )
             // session_frames — отдельный канал; на прод не поднимаем без явного флага.
             // SQL: resources/db/optional/session_frames.sql (ручное применение).

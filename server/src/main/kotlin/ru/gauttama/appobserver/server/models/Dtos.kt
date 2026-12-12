@@ -101,3 +101,42 @@ data class FrameMetaDto(
     val packageName: String? = null,
     val screenClass: String? = null,
 )
+
+/** Приём итогов прогона универсального тестировщика (AO-15). */
+@Serializable
+data class TestRunDto(
+    val runId: String,
+    val scenarioId: String,
+    val scenarioName: String,
+    val targetPackage: String,
+    val observerSessionId: String? = null,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val status: String,
+    val observerEventCount: Int = 0,
+    val payloadsMasked: Boolean = true,
+    val deviceHint: String? = null,
+    val stopReason: String? = null,
+    /** Полный JSON отчёта (маскированные данные). */
+    val reportJson: String,
+)
+
+@Serializable
+data class TestRunAcceptedDto(
+    val runId: String,
+    val stored: Boolean,
+    val duplicate: Boolean = false,
+)
+
+@Serializable
+data class TestRunSummaryDto(
+    val runId: String,
+    val scenarioId: String,
+    val scenarioName: String,
+    val targetPackage: String,
+    val status: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val observerSessionId: String? = null,
+    val payloadsMasked: Boolean = true,
+)
