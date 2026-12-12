@@ -43,6 +43,7 @@ secrets/
 # Server / Docker
 server/.data/
 server/dist/
+server/data/
 postgres-data/
 
 # Logs / temp

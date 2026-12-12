@@ -146,6 +146,10 @@ Ktor + PostgreSQL. **Kafka не подключена**; `EventQueue` → `EventS
 | `GET` | `/analysis/report?package=&from=&to=` | Отчёт по приложению за период |
 | `GET/POST` | `/admin/ai-analysis` | Глобальный тумблер ИИ без перезапуска |
 | `GET` | `/admin/ai-budget` | Снимок дневного бюджета токенов |
+| `GET` | `/updates/check?versionCode=` | Проверка обновления APK (тихая, для приложения) |
+| `GET` | `/d/{token}` | Страница загрузки APK (ссылка + QR) |
+| `GET` | `/apk/latest` | Скачать последний APK |
+| `*` | `/admin/distribution/*` | Версии APK, сотрудники, инвайты (SMTP) |
 
 ## ИИ-анализ статистики
 
@@ -205,6 +209,12 @@ Accessibility вне сценариев a11y часто отклоняется P
 5. Flyway / Room AutoMigration.
 6. Hard-delete на сервере по запросу пользователя.
 7. UI просмотра ИИ-отчётов (сейчас — только API).
+
+## Раздача APK (email)
+
+Модуль `server/.../distribution/` изолирован (таблицы `apk_versions`, `employees`).  
+SMTP и keystore — только env/GitHub Secrets; в тестах почта мокается.  
+Инструкция установки: [apk-install.md](apk-install.md).
 
 ## Сборка
 
