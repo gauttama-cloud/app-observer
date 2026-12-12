@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatMs, formatTime } from "../lib/api";
-import { nextSkipTarget, prevSkipTarget, type NavPoint } from "../lib/playerNav";
+import {
+  nextSkipTarget,
+  prevSkipTarget,
+  SKIP_PAUSE_GAP_MS,
+  type NavPoint,
+} from "../lib/playerNav";
 import { PhoneScreen } from "./PhoneScreen";
 
 type Frame = {
@@ -41,7 +46,7 @@ export function RunPlayer({
   note,
   apiBase,
   token,
-  idleGapMs = 8000,
+  idleGapMs = SKIP_PAUSE_GAP_MS,
   cursorMs = null,
   onTimeChange,
 }: Props) {

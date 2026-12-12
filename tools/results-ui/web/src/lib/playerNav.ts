@@ -1,5 +1,8 @@
 /** Навигация плеера: пропуск пауз / прыжок к следующему жесту. */
 
+/** Порог «Пропуск паузы»: короткие пустые промежутки ≥ этого значения тоже перематываются. */
+export const SKIP_PAUSE_GAP_MS = 2_000;
+
 export type NavPoint = {
   timestampMs: number;
   /** Жест / зависание — приоритетная цель skip. */
@@ -14,7 +17,7 @@ export type NavPoint = {
 export function nextSkipTarget(
   fromMs: number,
   points: NavPoint[],
-  idleGapMs = 8000,
+  idleGapMs = SKIP_PAUSE_GAP_MS,
 ): number | null {
   const sorted = [...points].sort((a, b) => a.timestampMs - b.timestampMs);
   const after = sorted.filter((p) => p.timestampMs > fromMs + 50);

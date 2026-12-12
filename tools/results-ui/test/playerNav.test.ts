@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nextSkipTarget, prevSkipTarget } from "../web/src/lib/playerNav.js";
+import {
+  nextSkipTarget,
+  prevSkipTarget,
+  SKIP_PAUSE_GAP_MS,
+} from "../web/src/lib/playerNav.js";
 
 describe("playerNav skip pause", () => {
+  it("default skip-pause threshold is 2 seconds", () => {
+    assert.equal(SKIP_PAUSE_GAP_MS, 2_000);
+  });
+
   const points = [
     { timestampMs: 1000, kind: "frame" as const },
     { timestampMs: 2000, kind: "gesture" as const },
@@ -13,8 +21,8 @@ describe("playerNav skip pause", () => {
   ];
 
   it("jumps to next gesture", () => {
-    assert.equal(nextSkipTarget(1000, points, 8000), 2000);
-    assert.equal(nextSkipTarget(2000, points, 8000), 13000);
+    assert.equal(nextSkipTarget(1000, points), 2000);
+    assert.equal(nextSkipTarget(2000, points), 13000);
   });
 
   it("skips idle gap when only frames remain", () => {
@@ -23,7 +31,25 @@ describe("playerNav skip pause", () => {
       { timestampMs: 1000, kind: "frame" as const },
       { timestampMs: 12000, kind: "frame" as const },
     ];
-    assert.equal(nextSkipTarget(0, framesOnly, 8000), 12000);
+    assert.equal(nextSkipTarget(0, framesOnly), 12000);
+  });
+
+  it("skips short gaps at the 2s threshold", () => {
+    const shortGap = [
+      { timestampMs: 0, kind: "frame" as const },
+      { timestampMs: 500, kind: "frame" as const },
+      // 2.0s empty after 500 → target
+      { timestampMs: 2500, kind: "frame" as const },
+      { timestampMs: 2700, kind: "frame" as const },
+    ];
+    assert.equal(nextSkipTarget(0, shortGap, SKIP_PAUSE_GAP_MS), 2500);
+    // Below threshold: keep walking densely until a ≥2s gap (none) → first after cursor
+    const dense = [
+      { timestampMs: 0, kind: "frame" as const },
+      { timestampMs: 1000, kind: "frame" as const },
+      { timestampMs: 2900, kind: "frame" as const }, // gap 1.9s from 1000 — under 2s
+    ];
+    assert.equal(nextSkipTarget(0, dense, SKIP_PAUSE_GAP_MS), 1000);
   });
 
   it("prev returns previous gesture", () => {
@@ -32,7 +58,7 @@ describe("playerNav skip pause", () => {
   });
 
   it("returns null at ends", () => {
-    assert.equal(nextSkipTarget(14000, points, 8000), null);
+    assert.equal(nextSkipTarget(14000, points), null);
     assert.equal(prevSkipTarget(1000, points), null);
   });
 });
