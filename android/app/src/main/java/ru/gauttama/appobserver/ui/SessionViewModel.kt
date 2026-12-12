@@ -35,8 +35,8 @@ import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
+import ru.gauttama.appobserver.session.ScreenCaptureProjectionService
 import ru.gauttama.appobserver.session.SessionRecordingService
-import ru.gauttama.appobserver.upload.FrameUploadBuffer
 import ru.gauttama.appobserver.upload.SessionUploadScheduler
 import java.util.UUID
 import javax.inject.Inject
@@ -287,7 +287,7 @@ class SessionViewModel @Inject constructor(
     fun setScreenCaptureOptIn(enabled: Boolean) {
         consentStore.setScreenCaptureOptIn(enabled)
         if (!enabled) {
-            mediaProjectionStub.stop()
+            ScreenCaptureProjectionService.stop(context)
         }
         _state.update {
             it.copy(
@@ -351,13 +351,13 @@ class SessionViewModel @Inject constructor(
             if (_state.value.isRecording) {
                 SessionRecordingService.stop(context)
             }
+            ScreenCaptureProjectionService.stop(context)
             eventsJob?.cancel()
             eventsJob = null
             repository.deleteAllLocalData()
             allowlistRepository.clear()
             consentStore.revokeAll()
             deviceIdentity.clear()
-            mediaProjectionStub.stop()
             AccessibilitySessionBridge.publishAllowlist(emptySet())
             AccessibilitySessionBridge.clearSessionRuntime()
             val upload = settingsStore.uploadConstraints(uploadConstraints)
@@ -480,7 +480,7 @@ class SessionViewModel @Inject constructor(
     fun stopSession() {
         val sessionId = _state.value.sessionId
         SessionRecordingService.stop(context)
-        mediaProjectionStub.stop()
+        ScreenCaptureProjectionService.stop(context)
         eventsJob?.cancel()
         eventsJob = null
         val upload = settingsStore.uploadConstraints(uploadConstraints)
@@ -532,24 +532,15 @@ class SessionViewModel @Inject constructor(
             return
         }
         val sessionId = _state.value.sessionId ?: return
-        if (mediaProjectionStub.onPermissionResult(resultCode, data)) {
-            mediaProjectionStub.setFrameListener { frame ->
-                // Кадры уходят отдельным каналом выгрузки (не в events).
-                FrameUploadBuffer.enqueue(frame)
-            }
-            val started = mediaProjectionStub.startCapture(sessionId)
-            viewModelScope.launch {
-                repository.appendEvent(mediaProjectionStub.startedEvent(sessionId))
-            }
-            _state.update {
-                it.copy(
-                    statusMessage = if (started) {
-                        "Захват замаскированных кадров запущен (пассивно)"
-                    } else {
-                        "MediaProjection есть, но захват не стартовал"
-                    },
-                )
-            }
+        if (data == null || resultCode != android.app.Activity.RESULT_OK) {
+            _state.update { it.copy(statusMessage = "Захват экрана отклонён системой") }
+            return
+        }
+        // Android 14+: getMediaProjection только внутри ScreenCaptureProjectionService
+        // после startForeground(MEDIA_PROJECTION) — иначе SecurityException.
+        ScreenCaptureProjectionService.start(context, resultCode, data, sessionId)
+        _state.update {
+            it.copy(statusMessage = "Запуск замаскированного захвата кадров…")
         }
     }
 

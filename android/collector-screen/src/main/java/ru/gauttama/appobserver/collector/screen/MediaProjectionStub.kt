@@ -39,6 +39,10 @@ class MediaProjectionStub(
         onFrame = listener
     }
 
+    /**
+     * Вызывать только после startForeground(FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+     * (см. ScreenCaptureProjectionService) — иначе на Android 14+ SecurityException.
+     */
     fun onPermissionResult(resultCode: Int, data: Intent?): Boolean {
         if (resultCode != Activity.RESULT_OK || data == null) {
             Log.w(TAG, "MediaProjection permission denied")

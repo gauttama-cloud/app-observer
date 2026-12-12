@@ -50,6 +50,12 @@
                 android:value="quiet_event_journal" />
         </service>
 
+        <!-- Opt-in masked frames: отдельный FGS, чтобы specialUse-журнал не смешивать с mediaProjection -->
+        <service
+            android:name=".session.ScreenCaptureProjectionService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

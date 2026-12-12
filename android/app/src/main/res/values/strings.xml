@@ -5,4 +5,8 @@
     <string name="session_notification_channel_desc">Тихое служебное уведомление о сборе событий интерфейса. Без записи экрана и микрофона.</string>
     <string name="session_notification_title">Сбор событий активен</string>
     <string name="session_notification_text">Только события UI. Экран и микрофон выключены.</string>
+    <string name="screen_capture_notification_channel">Замаскированные кадры</string>
+    <string name="screen_capture_notification_channel_desc">Служебное уведомление пассивного захвата экрана (MediaProjection). Кадры маскируются на устройстве.</string>
+    <string name="screen_capture_notification_title">Захват кадров активен</string>
+    <string name="screen_capture_notification_text">Пассивно, замаскировано. Наблюдатель ничего не нажимает.</string>
 </resources>

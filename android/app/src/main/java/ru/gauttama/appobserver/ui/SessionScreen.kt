@@ -65,21 +65,20 @@ fun SessionScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        viewModel.onMediaProjectionResult(result.resultCode, result.data)
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         viewModel.refreshServiceStatuses()
-        val notificationsOk = if (Build.VERSION.SDK_INT >= 33) {
-            result[Manifest.permission.POST_NOTIFICATIONS] == true &&
-                SessionRecordingService.canPostNotifications(context)
-        } else {
-            true
-        }
-        if (notificationsOk) {
-            viewModel.startSession()
-        } else {
-            // Ошибка уже в диагностике через startSession / FGS; обновим статус.
-            viewModel.startSession()
+        // FGS старт даже если уведомления отказаны — диагностика покажет статус.
+        viewModel.startSession()
+        if (state.screenCaptureEnabled) {
+            mediaProjectionLauncher.launch(viewModel.createMediaProjectionIntent())
         }
     }
 
@@ -111,6 +110,9 @@ fun SessionScreen(
                         )
                     } else {
                         viewModel.startSession()
+                        if (state.screenCaptureEnabled) {
+                            mediaProjectionLauncher.launch(viewModel.createMediaProjectionIntent())
+                        }
                     }
                 },
                 onStop = viewModel::stopSession,
