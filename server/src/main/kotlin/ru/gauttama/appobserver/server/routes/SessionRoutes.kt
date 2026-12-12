@@ -10,6 +10,8 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.http.ContentType
 import io.ktor.server.response.respondBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ru.gauttama.appobserver.server.EventQueueKey
 import ru.gauttama.appobserver.server.db.FrameRepository
 import ru.gauttama.appobserver.server.db.SessionRepository
@@ -78,17 +80,20 @@ fun Route.sessionRoutes() {
             }
             val id = call.parameters["id"] ?: throw IllegalArgumentException("id обязателен")
             val batch = call.receiveJsonMaybeGzip<FramesBatchDto>()
-            var accepted = 0
-            var rejected = 0
-            for (frame in batch.frames) {
-                if (!frame.masked) {
-                    rejected++
-                    continue
+            val (accepted, rejected) = withContext(Dispatchers.IO) {
+                var ok = 0
+                var bad = 0
+                for (frame in batch.frames) {
+                    if (!frame.masked) {
+                        bad++
+                        continue
+                    }
+                    runCatching {
+                        FrameRepository.insertMaskedFrame(id, frame)
+                        ok++
+                    }.onFailure { bad++ }
                 }
-                runCatching {
-                    FrameRepository.insertMaskedFrame(id, frame)
-                    accepted++
-                }.onFailure { rejected++ }
+                ok to bad
             }
             call.respond(
                 HttpStatusCode.Accepted,

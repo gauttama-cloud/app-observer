@@ -110,6 +110,12 @@ class ScreenCaptureProjectionService : Service() {
             stopCapture()
             return
         }
+        AccessibilitySessionBridge.onWindowCaptureHint = {
+            mediaProjectionStub.notifyWindowChanged()
+        }
+        AccessibilitySessionBridge.onGestureCaptureHint = {
+            mediaProjectionStub.notifyGesture()
+        }
         AccessibilitySessionBridge.onRedactBoundsChanged = { bounds ->
             mediaProjectionStub.updateCaptureContext(
                 packageName = null,
@@ -134,6 +140,8 @@ class ScreenCaptureProjectionService : Service() {
 
     private fun stopCapture() {
         AccessibilitySessionBridge.onRedactBoundsChanged = null
+        AccessibilitySessionBridge.onWindowCaptureHint = null
+        AccessibilitySessionBridge.onGestureCaptureHint = null
         val sessionId = AccessibilitySessionBridge.activeSessionId
         mediaProjectionStub.stop()
         if (sessionId != null) {

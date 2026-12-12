@@ -44,9 +44,27 @@ object AccessibilitySessionBridge {
     @Volatile
     var onRedactBoundsChanged: ((List<FrameRedactLogic.Bounds>) -> Unit)? = null
 
+    /**
+     * Хинт ScreenCapture: смена окна / жест → форс-кадр (обход near-duplicate).
+     * Ставит [ScreenCaptureProjectionService], читает a11y.
+     */
+    @Volatile
+    var onWindowCaptureHint: (() -> Unit)? = null
+
+    @Volatile
+    var onGestureCaptureHint: (() -> Unit)? = null
+
     fun publishRedactBounds(bounds: List<FrameRedactLogic.Bounds>) {
         latestRedactBounds = bounds
         onRedactBoundsChanged?.invoke(bounds)
+    }
+
+    fun hintWindowCapture() {
+        runCatching { onWindowCaptureHint?.invoke() }
+    }
+
+    fun hintGestureCapture() {
+        runCatching { onGestureCaptureHint?.invoke() }
     }
 
     /**
