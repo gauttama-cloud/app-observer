@@ -40,10 +40,13 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 - `GET /d/{token}` / `GET /d/{token}/apk` — страница загрузки + файл по инвайту
 - `GET /apk/latest` — последний APK
 - `/admin/distribution/versions|employees|invites` — публикация APK, сотрудники, SMTP-инвайты
+- `PUT /admin/distribution/employees/{id}/messenger-chat` — привязка chat id
+- `POST /admin/distribution/employees/{id}/messenger` — инвайт в мессенджер (ссылка `/d/{token}`, опц. APK)
+- `POST /admin/distribution/messenger/send` — пакетная отправка в мессенджер
 
 Админ-эндпоинты: заголовок `X-Admin-Token` = `ADMIN_TOKEN` (если env задан).
 
-Раздача APK (пакет `distribution/`): таблицы `apk_versions`, `employees`; SMTP/`PUBLIC_BASE_URL`/`APK_STORAGE_DIR` только из env (см. `.env.example`). В тестах — `RecordingMailSender`.
+Раздача APK (пакет `distribution/`): таблицы `apk_versions`, `employees`; SMTP/`PUBLIC_BASE_URL`/`APK_STORAGE_DIR` и мессенджер (`MESSENGER_DISTRIBUTION_ENABLED`, `TELEGRAM_BOT_TOKEN`) только из env (см. `.env.example`). В тестах — `RecordingMailSender` / `RecordingMessengerSender`. Дизайн: [docs/apk-messenger-distribution.md](../docs/apk-messenger-distribution.md).
 
 Ingest (`/sessions`, `/config`, `/analysis`): обязательный `X-Device-Token`, совпадающий с
 `DEVICE_SHARED_KEY` или списком `DEVICE_ALLOWED_TOKENS`. Без ключей в env в проде — все запросы 401.

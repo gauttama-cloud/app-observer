@@ -18,6 +18,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +135,10 @@ fun Route.distributionAdminRoutes() {
         post("/employees") {
             call.requireAdmin()
             val body = call.receive<CreateEmployeeRequest>()
-            val created = call.distribution().addEmployee(body.email)
+            val created = call.distribution().addEmployee(
+                email = body.email,
+                messengerChatId = body.messengerChatId,
+            )
             call.respond(HttpStatusCode.Created, created)
         }
 
@@ -144,6 +148,15 @@ fun Route.distributionAdminRoutes() {
             val ok = call.distribution().deactivateEmployee(id)
             if (!ok) throw NoSuchElementException("employee not found")
             call.respond(HttpStatusCode.NoContent)
+        }
+
+        put("/employees/{id}/messenger-chat") {
+            call.requireAdmin()
+            val id = call.parameters["id"].orEmpty()
+            val body = call.receive<SetMessengerChatRequest>()
+            val updated = call.distribution().setMessengerChatId(id, body.chatId)
+                ?: throw NoSuchElementException("employee not found")
+            call.respond(updated)
         }
 
         post("/employees/{id}/invite") {
@@ -159,13 +172,46 @@ fun Route.distributionAdminRoutes() {
             call.respond(status, result)
         }
 
+        post("/employees/{id}/messenger") {
+            call.requireAdmin()
+            val id = call.parameters["id"].orEmpty()
+            val body = runCatching { call.receive<MessengerInviteRequest>() }
+                .getOrDefault(MessengerInviteRequest())
+            val result = call.distribution().sendMessengerInvite(
+                employeeId = id,
+                chatIdOverride = body.chatId,
+                attachApk = body.attachApk,
+            )
+            call.respond(messengerHttpStatus(result), result)
+        }
+
         post("/invites/send") {
             call.requireAdmin()
             val body = runCatching { call.receive<InviteBatchRequest>() }
                 .getOrDefault(InviteBatchRequest())
             call.respond(call.distribution().sendInvites(body.employeeIds))
         }
+
+        post("/messenger/send") {
+            call.requireAdmin()
+            val body = runCatching { call.receive<MessengerBatchRequest>() }
+                .getOrDefault(MessengerBatchRequest())
+            call.respond(
+                call.distribution().sendMessengerInvites(
+                    employeeIds = body.employeeIds,
+                    attachApk = body.attachApk,
+                ),
+            )
+        }
     }
+}
+
+private fun messengerHttpStatus(result: InviteSendResult): HttpStatusCode = when {
+    result.sent -> HttpStatusCode.OK
+    result.reason == "not_found" -> HttpStatusCode.NotFound
+    result.reason == "messenger_disabled" ||
+        result.reason == "messenger_not_configured" -> HttpStatusCode.ServiceUnavailable
+    else -> HttpStatusCode.BadRequest
 }
 
 private fun ApplicationCall.distribution(): DistributionService =

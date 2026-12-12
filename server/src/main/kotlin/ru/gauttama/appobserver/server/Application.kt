@@ -36,6 +36,9 @@ import ru.gauttama.appobserver.server.distribution.mail.MailSender
 import ru.gauttama.appobserver.server.distribution.mail.NoopMailSender
 import ru.gauttama.appobserver.server.distribution.mail.RecordingMailSender
 import ru.gauttama.appobserver.server.distribution.mail.SmtpMailSender
+import ru.gauttama.appobserver.server.distribution.messenger.DisabledMessengerSender
+import ru.gauttama.appobserver.server.distribution.messenger.MessengerSender
+import ru.gauttama.appobserver.server.distribution.messenger.TelegramMessengerSender
 import ru.gauttama.appobserver.server.distribution.storage.ApkStorage
 import ru.gauttama.appobserver.server.distribution.storage.FileApkStorage
 import ru.gauttama.appobserver.server.ingress.EventQueue
@@ -88,6 +91,11 @@ fun Application.module(
     startAnalysisWorker: Boolean = !testing,
     apkStorage: ApkStorage = FileApkStorage.fromEnv(testing = testing),
     mailSender: MailSender = if (testing) RecordingMailSender() else SmtpMailSender.fromEnv(),
+    messengerSender: MessengerSender = if (testing) {
+        DisabledMessengerSender()
+    } else {
+        TelegramMessengerSender.fromEnv()
+    },
     publicBaseUrl: String = DistributionService.publicBaseUrlFromEnv().ifBlank {
         if (testing) "http://localhost:8080" else ""
     },
@@ -163,6 +171,7 @@ fun Application.module(
         storage = apkStorage,
         mailSender = mailSender,
         publicBaseUrl = publicBaseUrl,
+        messengerSender = messengerSender,
     )
 
     attributes.put(EventQueueKey, eventQueue)
@@ -192,6 +201,18 @@ fun Application.module(
                 "ADMIN_PASSWORD_HASH не задан — экран настроек тоглов закрыт (fail-closed). " +
                     "Задайте пароль: server/scripts/set-admin-password.sh",
             )
+        }
+        if (!messengerSender.enabled) {
+            environment.log.info(
+                "Раздача через мессенджер выключена (MESSENGER_DISTRIBUTION_ENABLED!=true)",
+            )
+        } else if (!messengerSender.configured) {
+            environment.log.warn(
+                "Мессенджер включён, но не настроен (провайдер={}, нет токена) — отправка недоступна",
+                messengerSender.provider,
+            )
+        } else {
+            environment.log.info("Раздача через мессенджер активна (провайдер={})", messengerSender.provider)
         }
     }
 
