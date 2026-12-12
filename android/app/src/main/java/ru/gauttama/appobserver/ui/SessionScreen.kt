@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -571,6 +574,12 @@ private fun CompactSessionHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val sessionButtonColors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -578,10 +587,30 @@ private fun CompactSessionHeader(
             Button(
                 onClick = onStart,
                 enabled = controls.startEnabled,
+                colors = sessionButtonColors,
+                modifier = Modifier.semantics {
+                    contentDescription = if (controls.startEnabled) {
+                        "Старт"
+                    } else {
+                        controls.startHintMessage ?: "Старт недоступен"
+                    }
+                },
             ) { Text("Старт") }
             Button(
                 onClick = onStop,
                 enabled = controls.stopEnabled,
+                colors = sessionButtonColors,
+                modifier = Modifier.semantics {
+                    contentDescription = if (controls.stopEnabled) {
+                        "Стоп"
+                    } else if (controls.startBlockReason ==
+                        SessionControlsLogic.StartBlockReason.EMPTY_ALLOWLIST
+                    ) {
+                        "Сначала выберите приложения"
+                    } else {
+                        "Стоп недоступен"
+                    }
+                },
             ) { Text("Стоп") }
             TextButton(onClick = onAccessibility) { Text("A11y") }
             TextButton(
@@ -594,7 +623,7 @@ private fun CompactSessionHeader(
             Text(
                 text = hint,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),
             )
             when (controls.startHintAction) {

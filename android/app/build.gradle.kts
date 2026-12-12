@@ -59,8 +59,8 @@ android {
         applicationId = "ru.gauttama.appobserver"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // URL из gradle.properties; ключ — DEVICE_SHARED_KEY / -PdeviceSharedKey (не в UI).
         val serverBaseUrl = resolveServerBaseUrl(project)
