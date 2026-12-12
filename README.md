@@ -7,9 +7,10 @@
 ## Структура
 
 ```
-android/   # клиент: app, core-model, core-storage, collector-*
-server/    # Ktor + PostgreSQL, EventQueue/EventSink
-docs/      # архитектура (RU)
+android/           # клиент: app, core-model, core-storage, collector-*
+server/            # Ktor + PostgreSQL, EventQueue/EventSink
+tools/results-ui/  # read-only веб-просмотр прогонов (Preact + Hono)
+docs/              # архитектура (RU)
 ```
 
 ## Стек
@@ -29,6 +30,11 @@ cd android && ./gradlew :app:assembleDebug :core-model:test
 cd server
 docker compose up -d
 ./gradlew test run
+
+# Results UI (read-only просмотр сессий)
+cd tools/results-ui
+npm install && npm run db:reset && npm run build
+DATABASE_URL=postgresql://results_ro:results_ro_local@127.0.0.1:5432/app_observer npm start
 ```
 
 ## Документация
