@@ -45,7 +45,10 @@ docker compose up --build
 | `PORT` | нет | По умолчанию `8090` |
 | `BASE_PATH` | нет | На проде `/results` |
 | `RESULTS_UI_TOKEN` | рекомендуется | Токен доступа к API |
+| `OBSERVER_SERVER_URL` | для настроек тоглов | Базовый URL Ktor (прокси `/api/observer/*`). Без него экран «Настройки» fail-closed (503) |
 | `BIND_HOST` | нет | По умолчанию `0.0.0.0` |
+
+Пароль админ-настроек задаётся **на Ktor** (`ADMIN_PASSWORD_HASH` через `server/scripts/set-admin-password.sh`), не в results-ui.
 
 На проде дополнительно: Caddy basic auth перед `/results` (см. план деплоя в PR).
 

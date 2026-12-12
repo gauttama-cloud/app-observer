@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { authMiddleware } from "./auth.js";
 import { createPool } from "./db.js";
 import { DEFAULT_IDLE_GAP_MS } from "./alerts.js";
+import { observerConfigured, proxyObserver } from "./observerProxy.js";
 import {
   compareSessions,
   getFrameImage,
@@ -133,6 +134,73 @@ api.get("/sessions/:id/frames/:frameId/image", async (c) => {
   });
 });
 
+/** AO-26: прокси к Ktor admin auth / toggles (пароль только на Ktor). */
+api.get("/observer/auth/status", async (c) => {
+  if (!observerConfigured()) {
+    return c.json(
+      {
+        configured: false,
+        message: "OBSERVER_SERVER_URL не задан — экран настроек закрыт (fail-closed)",
+      },
+      503,
+    );
+  }
+  const upstream = await proxyObserver("/admin/auth/status");
+  const body = await upstream.text();
+  return new Response(body, {
+    status: upstream.status,
+    headers: { "Content-Type": upstream.headers.get("Content-Type") || "application/json" },
+  });
+});
+
+api.post("/observer/auth/login", async (c) => {
+  const raw = await c.req.text();
+  const upstream = await proxyObserver("/admin/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: raw,
+  });
+  const body = await upstream.text();
+  return new Response(body, {
+    status: upstream.status,
+    headers: { "Content-Type": upstream.headers.get("Content-Type") || "application/json" },
+  });
+});
+
+api.get("/observer/toggles", async (c) => {
+  const device = c.req.query("device") || "_default";
+  const session =
+    c.req.header("X-Admin-Session") ||
+    (c.req.header("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const upstream = await proxyObserver(`/admin/toggles?device=${encodeURIComponent(device)}`, {
+    adminSession: session,
+  });
+  const body = await upstream.text();
+  return new Response(body, {
+    status: upstream.status,
+    headers: { "Content-Type": upstream.headers.get("Content-Type") || "application/json" },
+  });
+});
+
+api.put("/observer/toggles", async (c) => {
+  const device = c.req.query("device") || "_default";
+  const session =
+    c.req.header("X-Admin-Session") ||
+    (c.req.header("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const raw = await c.req.text();
+  const upstream = await proxyObserver(`/admin/toggles?device=${encodeURIComponent(device)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: raw,
+    adminSession: session,
+  });
+  const body = await upstream.text();
+  return new Response(body, {
+    status: upstream.status,
+    headers: { "Content-Type": upstream.headers.get("Content-Type") || "application/json" },
+  });
+});
+
 app.route(`${basePath}/api`, api);
 
 function sendIndex() {
@@ -158,10 +226,12 @@ if (existsSync(webDist)) {
     app.get(`${basePath}/`, spaHandler as never);
     app.get(`${basePath}/session/:id`, spaHandler as never);
     app.get(`${basePath}/compare`, spaHandler as never);
+    app.get(`${basePath}/settings`, spaHandler as never);
   } else {
     app.get("/", spaHandler as never);
     app.get("/session/:id", spaHandler as never);
     app.get("/compare", spaHandler as never);
+    app.get("/settings", spaHandler as never);
   }
 } else {
   app.get(basePath || "/", (c) =>

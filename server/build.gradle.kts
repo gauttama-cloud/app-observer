@@ -1,3 +1,5 @@
+import org.gradle.api.logging.LogLevel
+
 plugins {
     kotlin("jvm") version "2.0.21"
     kotlin("plugin.serialization") version "2.0.21"
@@ -48,6 +50,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.eclipse.angus:angus-mail:2.0.3")
 
+    // AO-26: bcrypt для ADMIN_PASSWORD_HASH (пароль Ilia задаёт сам при деплое)
+    implementation("at.favre.lib:bcrypt:0.10.2")
+
     testImplementation("io.ktor:ktor-server-tests-jvm:$ktorVersion")
     testImplementation("io.ktor:ktor-client-content-negotiation-jvm:$ktorVersion")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
@@ -62,6 +67,17 @@ kotlin {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+/** AO-26: хэш пароля со stdin → stdout (только bcrypt). См. scripts/set-admin-password.sh */
+tasks.register<JavaExec>("setAdminPasswordHash") {
+    group = "security"
+    description = "Read password from stdin, print bcrypt hash to stdout"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ru.gauttama.appobserver.server.cli.SetAdminPasswordMainKt")
+    standardInput = System.`in`
+    // Не засоряем stdout прогрессом Gradle — вызывающий скрипт ждёт только хэш.
+    logging.captureStandardOutput(LogLevel.ERROR)
 }
 
 tasks.named<Jar>("jar") {

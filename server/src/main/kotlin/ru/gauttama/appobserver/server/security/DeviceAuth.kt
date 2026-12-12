@@ -51,3 +51,6 @@ class DeviceAuth(
 }
 
 class UnauthorizedException(message: String) : RuntimeException(message)
+
+/** Fail-closed: админ-пароль не сконфигурирован (нет ADMIN_PASSWORD_HASH). */
+class ServiceUnavailableException(message: String) : RuntimeException(message)

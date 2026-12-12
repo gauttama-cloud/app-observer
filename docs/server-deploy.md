@@ -245,6 +245,35 @@ curl -fsS "https://<домен-или-sslip>/admin/ai-analysis" \
   -H "X-Admin-Token: $ADMIN_TOKEN"
 ```
 
+### Пароль экрана настроек тоглов (AO-26) — для Ilia
+
+Пароль **не** передавать в чат / репозиторий / историю шелла. На VPS пишется только bcrypt-хэш `ADMIN_PASSWORD_HASH`. Без хэша экран настроек **закрыт** (fail-closed, HTTP 503).
+
+На Beget (каталог сервера, обычно `/opt/app-observer/server`):
+
+```bash
+cd /opt/app-observer/server
+chmod +x scripts/set-admin-password.sh
+./scripts/set-admin-password.sh
+```
+
+Скрипт спросит пароль дважды **без эха**, запишет только хэш в `.env` (`chmod 600`), затем перезапустите Ktor:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env up -d --no-deps --force-recreate server
+```
+
+Проверка «закрыто без пароля» (до `set-admin-password` или с пустым хэшем):
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "https://<домен-или-sslip>/admin/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{"password":"x"}'
+# ожидается: 503
+```
+
+После задания хэша неверный пароль → `401`; верный → JSON с `token` (сессия `X-Admin-Session`).
+
 ---
 
 ## 5. Подключение App Observer Eva

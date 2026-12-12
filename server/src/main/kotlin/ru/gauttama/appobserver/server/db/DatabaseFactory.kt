@@ -50,6 +50,9 @@ object DatabaseFactory {
                 // AO-3: только новые таблицы раздачи APK
                 ApkVersionsTable,
                 EmployeesTable,
+                // AO-26: тоглы наблюдателя + аудит
+                ObserverTogglesTable,
+                ObserverToggleAuditTable,
             )
             // session_frames — отдельный канал; на прод не поднимаем без явного флага.
             // SQL: resources/db/optional/session_frames.sql (ручное применение).
