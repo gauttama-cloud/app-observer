@@ -40,6 +40,9 @@ describe("results-ui queries (Postgres seed)", () => {
     assert.equal(byPkg.length, 1);
     assert.equal(byPkg[0].id, "demo-results-calc-1");
     assert.ok(byPkg[0].frameCount >= 1);
+    assert.ok(byPkg[0].tapCount >= 1);
+    assert.ok(byPkg[0].previewFrameId);
+    assert.ok(byPkg[0].previewImagePath?.includes("/frames/"));
 
     const byDevice = await listSessions(db, { deviceToken: "demo-device-b" });
     assert.ok(byDevice.some((s) => s.id === "demo-results-maps-1"));

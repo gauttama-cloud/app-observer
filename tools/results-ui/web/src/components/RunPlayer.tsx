@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatMs, formatTime } from "../lib/api";
+import { nextSkipTarget, prevSkipTarget, type NavPoint } from "../lib/playerNav";
 import { PhoneScreen } from "./PhoneScreen";
 
 type Frame = {
@@ -16,6 +17,7 @@ type Marker = {
   hung?: boolean | null;
   label?: string;
   latencyMs?: number | null;
+  kind?: "gesture" | "hung" | "other";
 };
 
 type Props = {
@@ -26,6 +28,8 @@ type Props = {
   note: string;
   apiBase: string;
   token: string;
+  idleGapMs?: number;
+  cursorMs?: number | null;
   onTimeChange?: (t: number) => void;
 };
 
@@ -37,6 +41,8 @@ export function RunPlayer({
   note,
   apiBase,
   token,
+  idleGapMs = 8000,
+  cursorMs = null,
   onTimeChange,
 }: Props) {
   const times = useMemo(() => {
@@ -44,14 +50,26 @@ export function RunPlayer({
     return cues.map((c) => c.timestampMs);
   }, [frames, cues]);
 
-  const minT = times[0] ?? 0;
-  const maxT = times[times.length - 1] ?? minT;
+  const minT = times[0] ?? markers[0]?.timestampMs ?? 0;
+  const maxT =
+    Math.max(
+      times[times.length - 1] ?? minT,
+      markers[markers.length - 1]?.timestampMs ?? minT,
+    ) || minT;
+  const span = Math.max(1, maxT - minT);
+
   const [t, setT] = useState(minT);
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     setT(minT);
   }, [minT]);
+
+  useEffect(() => {
+    if (cursorMs != null && Number.isFinite(cursorMs)) {
+      setT(Math.min(maxT, Math.max(minT, cursorMs)));
+    }
+  }, [cursorMs, minT, maxT]);
 
   useEffect(() => {
     onTimeChange?.(t);
@@ -82,9 +100,69 @@ export function RunPlayer({
       ? null
       : cues.reduce((best, c) => (c.timestampMs <= t ? c : best), cues[0]);
 
-  const hungNear = markers.some(
-    (m) => m.hung && Math.abs(m.timestampMs - t) < 400,
-  );
+  const activeMarker = useMemo(() => {
+    const near = markers
+      .filter((m) => Math.abs(m.timestampMs - t) <= 600)
+      .sort((a, b) => Math.abs(a.timestampMs - t) - Math.abs(b.timestampMs - t));
+    return near[0] ?? null;
+  }, [markers, t]);
+
+  const hungNear = Boolean(activeMarker?.hung);
+
+  const navPoints: NavPoint[] = useMemo(() => {
+    const pts: NavPoint[] = [];
+    for (const f of frames) pts.push({ timestampMs: f.timestampMs, kind: "frame" });
+    for (const c of cues) pts.push({ timestampMs: c.timestampMs, kind: "other" });
+    for (const m of markers) {
+      pts.push({
+        timestampMs: m.timestampMs,
+        kind: m.hung ? "hung" : m.kind === "gesture" ? "gesture" : "other",
+      });
+    }
+    return pts;
+  }, [frames, cues, markers]);
+
+  function skipNext() {
+    const next = nextSkipTarget(t, navPoints, idleGapMs);
+    if (next != null) {
+      setPlaying(false);
+      setT(next);
+    }
+  }
+
+  function skipPrev() {
+    const prev = prevSkipTarget(t, navPoints);
+    if (prev != null) {
+      setPlaying(false);
+      setT(prev);
+    }
+  }
+
+  const pct = (ms: number) => `${((ms - minT) / span) * 100}%`;
+
+  // Тайминги: скриншот → ближайший жест → delay (latency) → duration до следующего жеста
+  const timingRows = useMemo(() => {
+    const gestures = markers
+      .filter((m) => m.kind === "gesture" || m.hung)
+      .sort((a, b) => a.timestampMs - b.timestampMs);
+    return gestures.slice(0, 40).map((g, i) => {
+      const shot =
+        frames.length === 0
+          ? null
+          : frames.reduce((best, f) => (f.timestampMs <= g.timestampMs ? f : best), frames[0]);
+      const next = gestures[i + 1];
+      const durationMs = next ? Math.max(0, next.timestampMs - g.timestampMs) : null;
+      return {
+        key: `${g.timestampMs}-${i}`,
+        screenshotMs: shot?.timestampMs ?? null,
+        tapMs: g.timestampMs,
+        delayMs: g.latencyMs ?? null,
+        durationMs,
+        label: g.label || (g.hung ? "зависание" : "жест"),
+        hung: Boolean(g.hung),
+      };
+    });
+  }, [markers, frames]);
 
   return (
     <div class="player">
@@ -95,7 +173,57 @@ export function RunPlayer({
         cue={cue}
         apiBase={apiBase}
         token={token}
+        overlay={
+          activeMarker
+            ? {
+                hung: hungNear,
+                latencyMs: activeMarker.latencyMs ?? null,
+                label: activeMarker.label || null,
+              }
+            : null
+        }
       />
+
+      <div class="timing-scale" aria-label="Шкала таймингов прогона">
+        <div class="timing-scale__bar">
+          {frames.map((f) => (
+            <span
+              key={`f-${f.id}`}
+              class="timing-scale__tick shot"
+              style={{ left: pct(f.timestampMs) }}
+              title={`Скрин ${formatTime(f.timestampMs)}`}
+            />
+          ))}
+          {markers
+            .filter((m) => m.kind === "gesture" || m.hung)
+            .map((m, i) => (
+              <button
+                key={`m-${m.timestampMs}-${i}`}
+                type="button"
+                class={`timing-scale__tick tap ${m.hung ? "hung" : ""}`}
+                style={{ left: pct(m.timestampMs) }}
+                title={`${m.label || "жест"} · ${formatMs(m.latencyMs)}`}
+                onClick={() => {
+                  setPlaying(false);
+                  setT(m.timestampMs);
+                }}
+              />
+            ))}
+          <span class="timing-scale__playhead" style={{ left: pct(t) }} />
+        </div>
+        <div class="timing-scale__legend">
+          <span>
+            <i class="lg shot" /> скриншот
+          </span>
+          <span>
+            <i class="lg tap" /> нажатие
+          </span>
+          <span>
+            <i class="lg hung" /> зависание
+          </span>
+          <span>задержка / длительность — в таблице ниже</span>
+        </div>
+      </div>
 
       <div class="scrubber" aria-label="Перемотка прогона">
         <div class="scrubber__track">
@@ -113,9 +241,7 @@ export function RunPlayer({
                 <span
                   key={`h-${m.timestampMs}`}
                   class="scrubber__hang"
-                  style={{
-                    left: `${((m.timestampMs - minT) / Math.max(1, maxT - minT)) * 100}%`,
-                  }}
+                  style={{ left: pct(m.timestampMs) }}
                   title={`Зависание ${formatMs(m.latencyMs)}`}
                 />
               ))}
@@ -125,15 +251,61 @@ export function RunPlayer({
           <button class="btn secondary" type="button" onClick={() => setPlaying((p) => !p)}>
             {playing ? "Пауза" : "Смотреть"}
           </button>
+          <button class="btn secondary" type="button" onClick={skipPrev} title="К предыдущему жесту">
+            ← Жест
+          </button>
+          <button
+            class="btn secondary"
+            type="button"
+            onClick={skipNext}
+            title="Пропуск паузы / к следующему жесту"
+          >
+            Пропуск паузы →
+          </button>
           <span class="meta">
             {formatTime(t)}
             {hungNear ? " · зависание" : ""}
+            {activeMarker?.latencyMs != null ? ` · ${formatMs(activeMarker.latencyMs)}` : ""}
             {frame?.screenClass || cue?.screenClass
               ? ` · ${frame?.screenClass || cue?.screenClass}`
               : ""}
           </span>
         </div>
       </div>
+
+      {timingRows.length > 0 && (
+        <div class="table-wrap">
+          <table class="data-table timing-table">
+            <thead>
+              <tr>
+                <th>Действие</th>
+                <th>Скриншот</th>
+                <th>Нажатие</th>
+                <th>Задержка</th>
+                <th>Длительность</th>
+              </tr>
+            </thead>
+            <tbody>
+              {timingRows.map((row) => (
+                <tr
+                  key={row.key}
+                  class={row.hung ? "row-hung" : undefined}
+                  onClick={() => {
+                    setPlaying(false);
+                    setT(row.tapMs);
+                  }}
+                >
+                  <td>{row.label}</td>
+                  <td>{row.screenshotMs != null ? formatTime(row.screenshotMs) : "—"}</td>
+                  <td>{formatTime(row.tapMs)}</td>
+                  <td>{formatMs(row.delayMs)}</td>
+                  <td>{formatMs(row.durationMs)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

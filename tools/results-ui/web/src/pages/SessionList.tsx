@@ -20,7 +20,12 @@ type Session = {
   avgLatencyMs: number | null;
   hungCount: number;
   frameCount: number;
+  tapCount: number;
+  previewFrameId: string | null;
+  previewImagePath: string | null;
 };
+
+const apiBase = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 
 type Props = { base: string };
 
@@ -221,26 +226,46 @@ export function SessionList({ base }: Props) {
       {!loading && !error && sessions.length === 0 && <p class="empty">Прогонов нет</p>}
 
       <div class="session-list">
-        {sessions.map((s) => (
-          <a
-            class="session-card"
-            href={`${base}/session/${encodeURIComponent(s.id)}`}
-            key={s.id}
-          >
-            <div class="session-card__top">
-              <div class="pkg">{s.targetPackage || "без пакета"}</div>
-              <span class={`badge ${statusTone(s.status)}`}>{statusLabel(s.status)}</span>
-            </div>
-            <div class="meta">
-              <span>{formatTime(s.startedAtMs)}</span>
-              <span>{s.eventCount} соб.</span>
-              <span>ср. {formatMs(s.avgLatencyMs)}</span>
-              <span>кадров {s.frameCount}</span>
-              {s.deviceToken && <span>{s.deviceToken}</span>}
-              {s.hungCount > 0 && <span class="badge bad">зависаний: {s.hungCount}</span>}
-            </div>
-          </a>
-        ))}
+        {sessions.map((s) => {
+          const qs = token() ? `?token=${encodeURIComponent(token())}` : "";
+          const thumb =
+            s.previewImagePath != null
+              ? `${apiBase}/api${s.previewImagePath}${qs}`
+              : null;
+          return (
+            <a
+              class="session-card session-card--media"
+              href={`${base}/session/${encodeURIComponent(s.id)}`}
+              key={s.id}
+            >
+              <div class="session-card__preview" aria-hidden={thumb ? undefined : true}>
+                {thumb ? (
+                  <img src={thumb} alt="" loading="lazy" />
+                ) : (
+                  <div class="session-card__preview-empty">
+                    {s.frameCount > 0 ? "кадры" : "без кадров"}
+                  </div>
+                )}
+              </div>
+              <div class="session-card__body">
+                <div class="session-card__top">
+                  <div class="pkg">{s.targetPackage || "без пакета"}</div>
+                  <span class={`badge ${statusTone(s.status)}`}>{statusLabel(s.status)}</span>
+                </div>
+                <div class="meta">
+                  <span>{formatTime(s.startedAtMs)}</span>
+                  <span>{s.tapCount} тап.</span>
+                  <span>ср. {formatMs(s.avgLatencyMs)}</span>
+                  <span>{s.eventCount} соб.</span>
+                  <span>кадров {s.frameCount}</span>
+                  {s.deviceToken && <span>{s.deviceToken}</span>}
+                  {s.hungCount > 0 && <span class="badge bad">зависаний: {s.hungCount}</span>}
+                </div>
+                <div class="session-card__watch">Смотреть видео →</div>
+              </div>
+            </a>
+          );
+        })}
       </div>
     </div>
   );

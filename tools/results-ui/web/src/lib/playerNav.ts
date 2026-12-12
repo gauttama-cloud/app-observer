@@ -1,0 +1,43 @@
+/** Навигация плеера: пропуск пауз / прыжок к следующему жесту. */
+
+export type NavPoint = {
+  timestampMs: number;
+  /** Жест / зависание — приоритетная цель skip. */
+  kind?: "gesture" | "hung" | "frame" | "other";
+};
+
+/**
+ * Следующая точка после `fromMs`, пропуская «пустые» промежутки.
+ * Если есть жесты/зависания после fromMs — берём ближайший.
+ * Иначе прыгаем через gap ≥ idleGapMs к следующей любой точке.
+ */
+export function nextSkipTarget(
+  fromMs: number,
+  points: NavPoint[],
+  idleGapMs = 8000,
+): number | null {
+  const sorted = [...points].sort((a, b) => a.timestampMs - b.timestampMs);
+  const after = sorted.filter((p) => p.timestampMs > fromMs + 50);
+  if (!after.length) return null;
+
+  const nextGesture = after.find((p) => p.kind === "gesture" || p.kind === "hung");
+  if (nextGesture) return nextGesture.timestampMs;
+
+  // Нет жестов — ищем первую точку после длинной паузы
+  let prev = fromMs;
+  for (const p of after) {
+    if (p.timestampMs - prev >= idleGapMs) return p.timestampMs;
+    prev = p.timestampMs;
+  }
+  return after[0]?.timestampMs ?? null;
+}
+
+/** Предыдущий жест / зависание (или предыдущая точка при отсутствии). */
+export function prevSkipTarget(fromMs: number, points: NavPoint[]): number | null {
+  const sorted = [...points].sort((a, b) => a.timestampMs - b.timestampMs);
+  const before = sorted.filter((p) => p.timestampMs < fromMs - 50);
+  if (!before.length) return null;
+  const gestures = before.filter((p) => p.kind === "gesture" || p.kind === "hung");
+  if (gestures.length) return gestures[gestures.length - 1].timestampMs;
+  return before[before.length - 1].timestampMs;
+}
