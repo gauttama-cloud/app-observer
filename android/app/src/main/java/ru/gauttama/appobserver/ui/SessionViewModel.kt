@@ -53,6 +53,11 @@ data class SessionUiState(
     val eventCount: Int = 0,
     val consentGranted: Boolean = false,
     val screenCaptureEnabled: Boolean = false,
+    /**
+     * Отладочный тоггл «отключить маскировку» (true = маска выкл).
+     * По умолчанию false (маска вкл); persist до явного включения пользователем.
+     */
+    val maskingDisabledDebug: Boolean = false,
     val voiceEnabled: Boolean = false,
     val voiceFrustrationEnabled: Boolean = false,
     val voiceFrustrationAvailable: Boolean = false,
@@ -239,6 +244,7 @@ class SessionViewModel @Inject constructor(
             it.copy(
                 consentGranted = granted,
                 screenCaptureEnabled = consent.screenCaptureOptIn,
+                maskingDisabledDebug = consentStore.isMaskingDisableToggleOn(),
                 voiceEnabled = consent.voiceOptIn,
                 voiceFrustrationEnabled = consent.voiceFrustrationOptIn,
                 voiceFrustrationAvailable = voiceFrustrationMonitor.availability() ==
@@ -296,6 +302,25 @@ class SessionViewModel @Inject constructor(
                     "Кадры экрана вкл (opt-in). Маска ПДн до сжатия. Нужно разрешение системы."
                 } else {
                     "Кадры экрана выкл."
+                },
+            )
+        }
+    }
+
+    /**
+     * Отладочный тоггл: отключить маскировку ПДн локально.
+     * Выгрузка на Beget при выключенной маске блокируется.
+     * Состояние persist: остаётся выкл, пока пользователь сам не включит.
+     */
+    fun setMaskingDisabledDebug(disabled: Boolean) {
+        consentStore.setMaskingDisabled(disabled)
+        _state.update {
+            it.copy(
+                maskingDisabledDebug = consentStore.isMaskingDisableToggleOn(),
+                statusMessage = if (disabled) {
+                    "МАСКИРОВКА ВЫКЛ (отладка). Выгрузка на сервер заблокирована. Включите тоггл сами, чтобы вернуть маску."
+                } else {
+                    "Маскировка включена. Выгрузка снова разрешена."
                 },
             )
         }
@@ -448,6 +473,8 @@ class SessionViewModel @Inject constructor(
         }
         val allowlist = snapshot.allowlist
         val sessionId = UUID.randomUUID().toString()
+        // Тоггл маскировки persist: старт сессии его не сбрасывает.
+        val maskingOff = consentStore.isMaskingDisableToggleOn()
         SessionRecordingService.start(context, sessionId, allowlist.toList())
         _state.update {
             it.copy(
@@ -455,6 +482,7 @@ class SessionViewModel @Inject constructor(
                 sessionId = sessionId,
                 eventCount = 0,
                 notificationsGranted = true,
+                maskingDisabledDebug = maskingOff,
                 statusMessage = statusFor(true, allowlist, true, sessionId, 0),
             )
         }

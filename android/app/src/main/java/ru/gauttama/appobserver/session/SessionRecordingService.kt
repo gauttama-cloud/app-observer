@@ -135,6 +135,7 @@ class SessionRecordingService : Service() {
 
         val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString()
         val allowlist = intent.getStringArrayListExtra(EXTRA_ALLOWLIST)?.toSet().orEmpty()
+        // Тоггл маскировки persist: старт сессии его не сбрасывает.
 
         ensureChannel()
         val notification = buildQuietNotification()

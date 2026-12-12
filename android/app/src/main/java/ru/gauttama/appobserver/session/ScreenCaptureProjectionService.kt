@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import ru.gauttama.appobserver.MainActivity
 import ru.gauttama.appobserver.R
 import ru.gauttama.appobserver.collector.accessibility.AccessibilitySessionBridge
+import ru.gauttama.appobserver.collector.screen.FramePixelMasker
 import ru.gauttama.appobserver.collector.screen.MediaProjectionStub
 import ru.gauttama.appobserver.core.storage.EventRepository
 import ru.gauttama.appobserver.upload.FrameUploadBuffer
@@ -48,6 +49,7 @@ class ScreenCaptureProjectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        AccessibilitySessionBridge.onRedactBoundsChanged = null
         scope.cancel()
         super.onDestroy()
     }
@@ -90,7 +92,12 @@ class ScreenCaptureProjectionService : Service() {
         }
 
         mediaProjectionStub.setFrameListener { frame ->
-            FrameUploadBuffer.enqueue(frame)
+            // На сервер — только замаскированные. Сырые (debug) остаются локально в callback.
+            if (frame.masked &&
+                ru.gauttama.appobserver.core.model.LocalMaskingGate.canUpload()
+            ) {
+                FrameUploadBuffer.enqueue(frame)
+            }
         }
         if (!mediaProjectionStub.onPermissionResult(resultCode, data)) {
             AccessibilitySessionBridge.recordError("screen-fgs: MediaProjection permission denied")
@@ -103,6 +110,22 @@ class ScreenCaptureProjectionService : Service() {
             stopCapture()
             return
         }
+        AccessibilitySessionBridge.onRedactBoundsChanged = { bounds ->
+            mediaProjectionStub.updateCaptureContext(
+                packageName = null,
+                screenClass = AccessibilitySessionBridge.lastScreenClass,
+                redactBounds = bounds.map { FramePixelMasker.RedactRect.fromLogic(it) },
+            )
+        }
+        // Применить уже накопленные bounds (если a11y успел опубликовать до старта захвата).
+        val existing = AccessibilitySessionBridge.latestRedactBounds
+        if (existing.isNotEmpty()) {
+            mediaProjectionStub.updateCaptureContext(
+                packageName = null,
+                screenClass = AccessibilitySessionBridge.lastScreenClass,
+                redactBounds = existing.map { FramePixelMasker.RedactRect.fromLogic(it) },
+            )
+        }
         scope.launch {
             repository.appendEvent(mediaProjectionStub.startedEvent(sessionId))
         }
@@ -110,6 +133,7 @@ class ScreenCaptureProjectionService : Service() {
     }
 
     private fun stopCapture() {
+        AccessibilitySessionBridge.onRedactBoundsChanged = null
         val sessionId = AccessibilitySessionBridge.activeSessionId
         mediaProjectionStub.stop()
         if (sessionId != null) {

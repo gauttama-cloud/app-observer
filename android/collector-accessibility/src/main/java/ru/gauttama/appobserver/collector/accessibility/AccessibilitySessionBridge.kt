@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import ru.gauttama.appobserver.core.model.A11yConnectionStatus
+import ru.gauttama.appobserver.core.model.FrameRedactLogic
 import ru.gauttama.appobserver.core.model.ObserverEvent
 import ru.gauttama.appobserver.core.model.SessionEventSequencer
 
@@ -31,6 +32,22 @@ object AccessibilitySessionBridge {
     /** Callback для применения packageNames в живом AccessibilityService. */
     @Volatile
     var onAllowlistChanged: ((Set<String>) -> Unit)? = null
+
+    /**
+     * Bounds текстовых узлов с цифрами / password (экранные координаты)
+     * для маски кадров до выгрузки. Без сырого текста.
+     */
+    @Volatile
+    var latestRedactBounds: List<FrameRedactLogic.Bounds> = emptyList()
+        private set
+
+    @Volatile
+    var onRedactBoundsChanged: ((List<FrameRedactLogic.Bounds>) -> Unit)? = null
+
+    fun publishRedactBounds(bounds: List<FrameRedactLogic.Bounds>) {
+        latestRedactBounds = bounds
+        onRedactBoundsChanged?.invoke(bounds)
+    }
 
     /**
      * Класс последнего окна (TYPE_WINDOW_STATE_CHANGED) для привязки tap → экран.
@@ -185,6 +202,7 @@ object AccessibilitySessionBridge {
         activeSessionId = null
         eventSink = null
         lastScreenClass = null
+        latestRedactBounds = emptyList()
         // seq не сбрасываем здесь: session_stopped ещё пишет в Room после clear.
     }
 

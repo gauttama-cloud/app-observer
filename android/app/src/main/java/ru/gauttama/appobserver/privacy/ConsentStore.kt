@@ -1,20 +1,39 @@
 package ru.gauttama.appobserver.privacy
 
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ru.gauttama.appobserver.core.model.ConsentState
+import ru.gauttama.appobserver.core.model.LocalMaskingGate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Локальное хранение согласия (SharedPreferences на каркасе).
  * Позже — DataStore + серверная фиксация версии политики.
+ *
+ * Также держит отладочный флаг «маскировка выкл» (не часть пользовательского согласия):
+ * по умолчанию маска вкл; выбранное состояние **persist** до явного тоггла пользователя
+ * (нет авто-возврата по таймеру и нет сброса при старте сессии).
  */
 @Singleton
 class ConsentStore @Inject constructor(
     @ApplicationContext context: Context,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    init {
+        // Подтянуть сохранённый debug-флаг в процессный gate (между перезапусками приложения).
+        syncMaskingGateFromPrefs(System.currentTimeMillis())
+        LocalMaskingGate.onChanged = { state, active ->
+            Log.w(
+                TAG,
+                "LocalMaskingGate changed: reason=${LocalMaskingGate.lastChangeReason} " +
+                    "maskingEnabled=${state.maskingEnabled} active=$active " +
+                    "disabledAtMs=${state.disabledAtMs}",
+            )
+        }
+    }
 
     fun read(): ConsentState = ConsentState(
         journalConsentGranted = prefs.getBoolean(KEY_JOURNAL, false),
@@ -53,9 +72,58 @@ class ConsentStore @Inject constructor(
 
     fun revokeAll() {
         prefs.edit().clear().apply()
+        setMaskingDisabled(false)
+    }
+
+    /**
+     * @return true если маскировка сейчас активна (persist-состояние пользователя).
+     */
+    fun isMaskingActive(nowMs: Long = System.currentTimeMillis()): Boolean {
+        syncMaskingGateFromPrefs(nowMs)
+        return LocalMaskingGate.isMaskingActive(nowMs)
+    }
+
+    /** true = пользователь включил отладочный тоггл «отключить маскировку». */
+    fun isMaskingDisableToggleOn(nowMs: Long = System.currentTimeMillis()): Boolean =
+        !isMaskingActive(nowMs)
+
+    fun setMaskingDisabled(disabled: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        if (disabled) {
+            prefs.edit()
+                .putBoolean(KEY_MASKING_DISABLED, true)
+                .putLong(KEY_MASKING_DISABLED_AT, nowMs)
+                .apply()
+            LocalMaskingGate.setMaskingEnabled(false, nowMs)
+            Log.w(TAG, "masking DISABLED for debug at=$nowMs (upload blocked until user re-enables)")
+        } else {
+            prefs.edit()
+                .putBoolean(KEY_MASKING_DISABLED, false)
+                .remove(KEY_MASKING_DISABLED_AT)
+                .apply()
+            LocalMaskingGate.setMaskingEnabled(true, nowMs)
+            Log.i(TAG, "masking ENABLED")
+        }
+    }
+
+    private fun syncMaskingGateFromPrefs(nowMs: Long) {
+        val disabled = prefs.getBoolean(KEY_MASKING_DISABLED, false)
+        if (!disabled) {
+            if (!LocalMaskingGate.snapshot().maskingEnabled) {
+                LocalMaskingGate.setMaskingEnabled(true, nowMs)
+            }
+            return
+        }
+        val at = prefs.getLong(KEY_MASKING_DISABLED_AT, -1L)
+        val disabledAt = if (at > 0L) at else nowMs
+        if (LocalMaskingGate.snapshot().maskingEnabled ||
+            LocalMaskingGate.snapshot().disabledAtMs != disabledAt
+        ) {
+            LocalMaskingGate.setMaskingEnabled(false, disabledAt)
+        }
     }
 
     companion object {
+        private const val TAG = "ConsentStore"
         private const val PREFS = "consent"
         private const val KEY_JOURNAL = "journal_consent"
         private const val KEY_GRANTED_AT = "granted_at"
@@ -64,5 +132,7 @@ class ConsentStore @Inject constructor(
         private const val KEY_VOICE_FRUSTRATION = "voice_frustration_opt_in"
         private const val KEY_AI_ANALYSIS = "ai_analysis_opt_in"
         private const val KEY_POLICY = "policy_version"
+        private const val KEY_MASKING_DISABLED = "masking_disabled_debug"
+        private const val KEY_MASKING_DISABLED_AT = "masking_disabled_at_ms"
     }
 }
