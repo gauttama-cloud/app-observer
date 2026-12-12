@@ -49,6 +49,19 @@ docker compose up --build
 
 На проде дополнительно: Caddy basic auth перед `/results` (см. план деплоя в PR).
 
+## Кадры экрана (опционально)
+
+Отдельная таблица `session_frames` — файл `sql/frames-optional.sql` / серверный
+`server/.../db/optional/session_frames.sql`. **На прод этим PR не накатывается.**
+Локально поднимается через `npm run db:reset`. Results UI только `SELECT`.
+
+Живой экран и видео прогона предпочитают замаскированные кадры; если кадров нет —
+запасной режим по `screenClass`/событиям.
+
+Дефолт захвата на устройстве (`MaskedFramePolicy.DEFAULT`): 360px, JPEG q45,
+события + потолок 0.5 fps, skip-dupe; маска ПДн **до** даунскейла. ~0.15–0.35 МБ/мин.
+
 ## Что не трогает
 
-Ktor `/api/v1/sessions` и `/api/v1/events`, выгрузку Eva, Caddy/Grafana (пока Ilia не утвердит деплой). Только `SELECT`.
+Боевые `sessions`/`events`, Grafana, Caddy (пока Ilia не утвердит деплой). Только `SELECT`.
+Канал кадров на сервере: `ENABLE_SESSION_FRAMES=true`.

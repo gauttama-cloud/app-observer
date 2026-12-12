@@ -35,6 +35,7 @@ import ru.gauttama.appobserver.device.DevicePowerHints
 import ru.gauttama.appobserver.export.SessionExporter
 import ru.gauttama.appobserver.privacy.ConsentStore
 import ru.gauttama.appobserver.privacy.DeviceIdentity
+import ru.gauttama.appobserver.session.ScreenCaptureProjectionService
 import ru.gauttama.appobserver.session.SessionRecordingService
 import ru.gauttama.appobserver.upload.SessionUploadScheduler
 import java.util.UUID
@@ -279,6 +280,28 @@ class SessionViewModel @Inject constructor(
     }
 
     /**
+     * Тумблер замаскированных кадров экрана. По умолчанию выкл.
+     * Включение потребует системного согласия MediaProjection при старте захвата.
+     * Наблюдатель по-прежнему ничего не нажимает — только пассивный VirtualDisplay.
+     */
+    fun setScreenCaptureOptIn(enabled: Boolean) {
+        consentStore.setScreenCaptureOptIn(enabled)
+        if (!enabled) {
+            ScreenCaptureProjectionService.stop(context)
+        }
+        _state.update {
+            it.copy(
+                screenCaptureEnabled = enabled,
+                statusMessage = if (enabled) {
+                    "Кадры экрана вкл (opt-in). Маска ПДн до сжатия. Нужно разрешение системы."
+                } else {
+                    "Кадры экрана выкл."
+                },
+            )
+        }
+    }
+
+    /**
      * Тумблер on-device voice_frustration. По умолчанию выкл.
      * Включение требует RECORD_AUDIO (запрашивает UI); без on-device API не активируется.
      */
@@ -328,13 +351,13 @@ class SessionViewModel @Inject constructor(
             if (_state.value.isRecording) {
                 SessionRecordingService.stop(context)
             }
+            ScreenCaptureProjectionService.stop(context)
             eventsJob?.cancel()
             eventsJob = null
             repository.deleteAllLocalData()
             allowlistRepository.clear()
             consentStore.revokeAll()
             deviceIdentity.clear()
-            mediaProjectionStub.stop()
             AccessibilitySessionBridge.publishAllowlist(emptySet())
             AccessibilitySessionBridge.clearSessionRuntime()
             val upload = settingsStore.uploadConstraints(uploadConstraints)
@@ -457,7 +480,7 @@ class SessionViewModel @Inject constructor(
     fun stopSession() {
         val sessionId = _state.value.sessionId
         SessionRecordingService.stop(context)
-        mediaProjectionStub.stop()
+        ScreenCaptureProjectionService.stop(context)
         eventsJob?.cancel()
         eventsJob = null
         val upload = settingsStore.uploadConstraints(uploadConstraints)
@@ -509,11 +532,15 @@ class SessionViewModel @Inject constructor(
             return
         }
         val sessionId = _state.value.sessionId ?: return
-        if (mediaProjectionStub.onPermissionResult(resultCode, data)) {
-            viewModelScope.launch {
-                repository.appendEvent(mediaProjectionStub.startedEvent(sessionId))
-            }
-            _state.update { it.copy(statusMessage = "MediaProjection: разовое согласие системы получено") }
+        if (data == null || resultCode != android.app.Activity.RESULT_OK) {
+            _state.update { it.copy(statusMessage = "Захват экрана отклонён системой") }
+            return
+        }
+        // Android 14+: getMediaProjection только внутри ScreenCaptureProjectionService
+        // после startForeground(MEDIA_PROJECTION) — иначе SecurityException.
+        ScreenCaptureProjectionService.start(context, resultCode, data, sessionId)
+        _state.update {
+            it.copy(statusMessage = "Запуск замаскированного захвата кадров…")
         }
     }
 
