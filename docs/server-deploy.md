@@ -156,6 +156,21 @@ GRAFANA_PG_PASSWORD=...
 MAX_BODY_BYTES=2097152
 ```
 
+Для **раздачи APK** (email `/d/{token}`, QR, `GET /apk/latest`) дополнительно:
+
+```env
+PUBLIC_BASE_URL=https://<тот-же-APP_DOMAIN>
+APK_STORAGE_DIR=/data/apk
+SMTP_HOST=...
+SMTP_PORT=587
+SMTP_USER=...
+SMTP_PASSWORD=...
+SMTP_FROM=App Observer <noreply@your-domain.tld>
+SMTP_STARTTLS=true
+```
+
+Том `apk_data` в `docker-compose.prod.yml` монтируется в `APK_STORAGE_DIR` — APK переживают recreate контейнера. Без `SMTP_HOST`/`SMTP_FROM` инвайты по почте недоступны; скачивание `/apk/latest` после публикации через admin API всё равно работает.
+
 `DEVICE_ALLOWED_TOKENS` — опциональный список через запятую, если нужны разные ключи на устройство вместо общего.
 
 ---
@@ -175,9 +190,24 @@ docker compose -f docker-compose.prod.yml logs -f --tail=100
 | Сервис | Роль |
 |--------|------|
 | `postgres` | Данные сессий, том `postgres_data` |
-| `server` | Ktor, healthcheck `GET /health` |
+| `server` | Ktor, healthcheck `GET /health`, раздача APK (`apk_data`) |
 | `grafana` | Дашборды (mem ≤128 MiB), путь `/grafana/` |
 | `caddy` | Реверс-прокси, порты 80/443, автосертификат |
+
+### Публикация APK на сервер
+
+После `up` залейте подписанный release APK (multipart admin API):
+
+```bash
+curl -fsS -X POST "https://<домен>/admin/distribution/versions" \
+  -H "X-Admin-Token: $ADMIN_TOKEN" \
+  -F "versionCode=1" \
+  -F "versionName=0.1.0" \
+  -F "releaseNotes=App Observer Eva release" \
+  -F "file=@app-release.apk;type=application/vnd.android.package-archive"
+```
+
+Проверка: `curl -fsSI https://<домен>/apk/latest` → `200` и заголовки `X-APK-Version-Code` / `X-APK-SHA256`.
 
 ### Grafana (после первого `up`)
 

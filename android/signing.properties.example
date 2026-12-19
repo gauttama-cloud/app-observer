@@ -1,0 +1,7 @@
+# Скопируйте в signing.properties (в gitignore) или задайте те же ключи в env / CI.
+# Keystore и пароли в репозиторий не класть.
+
+ANDROID_KEYSTORE_PATH=/absolute/path/to/app-observer-release.jks
+ANDROID_KEYSTORE_PASSWORD=
+ANDROID_KEY_ALIAS=app-observer-release
+ANDROID_KEY_PASSWORD=
